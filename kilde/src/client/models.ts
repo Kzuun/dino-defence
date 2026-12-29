@@ -13,11 +13,12 @@ import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import type { Scene } from '@babylonjs/core/scene';
 import '@babylonjs/core/Meshes/thinInstanceMesh';
 import '@babylonjs/loaders/glTF/2.0';
-import { isGun, type EnemyType, type GunType, type StructType } from '../core/balance.ts';
+import { isGun, isSupport, isTrap, isWall, type EnemyType, type GunType, type StructType } from '../core/balance.ts';
 import type { GunId } from '../core/arsenal.ts';
-import { DARK, gateFrame, gateLeaf, handGun, ORANGE, STEEL, STONE, towerBase, towerGun, wall } from './shapes.ts';
+import { DARK, forge, gateFrame, gateLeaf, handGun, ORANGE, portal, shard, specialWall, STEEL, STONE, support, towerBase, towerGun, trap, wall } from './shapes.ts';
 import { KIND, material } from './look.ts';
 import { rng } from '../core/grid.ts';
+import type { Prop, Theme } from './themes.ts';
 import trex from '../../assets/models/TRex.glb';
 import trike from '../../assets/models/Triceratops.glb';
 import raptor from '../../assets/models/Velociraptor.glb';
@@ -48,13 +49,22 @@ export class Models {
   glow: StandardMaterial;
   assets = {} as Record<EnemyType | 'player', AssetContainer>;
   private templates = new Map<string, Mesh>();
+  /** Fargene på brettet som bygges nå. */
+  theme: Theme | null = null;
+  private tone(c: Color4, kind: number, up = 0): Color4 {
+    const t = this.theme; if (!t) return c;
+    const mix = (h: string, f: number) => { const o = hex(h), l = (c.r + c.g + c.b) / 1.08; return new Color4(c.r + (o.r * l - c.r) * f, c.g + (o.g * l - c.g) * f, c.b + (o.b * l - c.b) * f, 1); };
+    if (kind === KIND.leaf) { if (t.leaf) c = mix(t.leaf[0], t.leaf[1]); if (t.snow) { const f = t.snow * Math.max(0.25, Math.min(1, up)); c = new Color4(c.r + (0.95 - c.r) * f, c.g + (0.98 - c.g) * f, c.b + (1 - c.b) * f, 1); } }
+    if (kind === KIND.stone) { const o = hex(t.rock), l = (c.r + c.g + c.b) / 1.66; c = new Color4(o.r * l, o.g * l, o.b * l, 1); if (t.snow && up > 0.55) c = new Color4(0.93, 0.96, 1, 1); }
+    return c;
+  }
 
   constructor(private scene: Scene) {
     this.mat = material(scene, 'farger', 'BUILD'); this.tree = material(scene, 'trær', 'TREE');
     this.glow = new StandardMaterial('glød', scene); this.glow.disableLighting = true; this.glow.emissiveColor = Color3.White();
   }
   private finish(m: Mesh, color: string, o: PartOpt) {
-    const n = m.getTotalVertices(), c = hex(color), k = kindOf(color), arr = new Float32Array(n * 4);
+    const n = m.getTotalVertices(), c = hex(this.theme?.trunk && (color === '#6f5339' || color === '#8b6b48') ? this.theme.trunk : color), k = kindOf(color), arr = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b, k], i * 4);
     m.setVerticesData(VertexBuffer.ColorKind, arr);
     m.position.fromArray(o.at ?? [0, 0, 0]); m.rotation.fromArray(o.rot ?? [0, 0, 0]);
@@ -76,9 +86,31 @@ export class Models {
   }
 
   /** Våpen. Løpet peker mot +Z, grepet er i origo. */
-  gun(type: GunId | GunType, lvl = 1) { return this.get(`gun-${type}-${lvl}`, () => this.merge('g', isGun(type) ? towerGun(this, type, lvl) : handGun(this, type))); }
+  gunParts(type: GunId | GunType, lvl = 1) { return isGun(type) ? towerGun(this, type, lvl) : handGun(this, type, lvl - 1); }
+  /** Våpenet uten magasin, eller bare magasinet. Brukes når man lader. */
+  split(type: GunId, lvl: number, part: number, only: boolean) { return this.get(`gun-${type}-${lvl}-${only ? 'mag' : 'tom'}`, () => { const all = this.gunParts(type, lvl), take = all.filter((m, i) => (i === part) === only || (m.dispose(), false)); return this.merge('g', take); }); }
+  /** Ting som legges i våpenet eller skytes ut av det. */
+  thing(name: string) {
+    const X = Math.PI / 2, z = { rot: [X, 0, 0] as V3 };
+    return this.get('ting-' + name, () => this.merge('ting', name === 'hagl' ? [this.cyl(0.035, 0.035, 0.11, 8, '#c4412f', z), this.cyl(0.038, 0.038, 0.035, 8, '#e8c04a', { ...z, at: [0, 0, -0.06] })]
+      : name === 'patron' ? [this.cyl(0.026, 0.026, 0.1, 7, '#e8c04a', z), this.cyl(0.004, 0.024, 0.05, 7, '#b87333', { ...z, at: [0, 0, 0.075] })]
+      : name === 'granat' ? [this.cyl(0.06, 0.06, 0.12, 8, '#5d7a45', z), this.ball(0.06, '#e08a2e', { at: [0, 0, 0.06] }), this.cyl(0.063, 0.063, 0.03, 8, '#e8c04a', { ...z, at: [0, 0, -0.05] })]
+      : name === 'celle' ? [this.box(0.1, 0.1, 0.2, '#33393f'), this.box(0.11, 0.05, 0.14, '#5fd0e8'), this.box(0.12, 0.12, 0.03, '#e8c04a', { at: [0, 0, 0.1] })]
+      : name === 'pil' ? [this.cyl(0.016, 0.016, 0.8, 5, '#8a6242', z), this.cyl(0.002, 0.045, 0.16, 5, '#aab7c2', { ...z, at: [0, 0, 0.45] }), this.box(0.12, 0.008, 0.14, '#c4412f', { at: [0, 0, -0.34] }), this.box(0.008, 0.12, 0.14, '#c4412f', { at: [0, 0, -0.34] })]
+      : name === 'krone' ? [this.cyl(0.3, 0.27, 0.16, 10, '#e8c04a'), ...[0, 1, 2, 3, 4].map(i => this.cyl(0.004, 0.09, 0.24, 4, '#e8c04a', { at: [Math.cos(i * 1.257) * 0.25, 0.17, Math.sin(i * 1.257) * 0.25] })), ...[0, 1, 2].map(i => this.ball(0.05, '#c4412f', { at: [Math.cos(i * 2.09) * 0.28, 0.02, Math.sin(i * 2.09) * 0.28] }))]
+      : name === 'plasma' ? [this.ball(0.24, '#7dff9a'), this.cyl(0.34, 0.34, 0.03, 12, '#e4ffe9'), this.cyl(0.34, 0.34, 0.03, 12, '#e4ffe9', z)]
+      : name === 'cannon' ? [this.ball(0.2, '#2b2e31')]
+      : [this.cyl(0.1, 0.1, 0.6, 8, '#5d7a45', z), this.cyl(0.005, 0.1, 0.24, 8, '#c4412f', { ...z, at: [0, 0, 0.42] }), ...[0, 1].map(i => this.box(i ? 0.02 : 0.4, i ? 0.4 : 0.02, 0.18, '#33393f', { at: [0, 0, -0.24] }))], name === 'plasma' ? this.glow : this.mat));
+  }
+  gun(type: GunId | GunType, lvl = 1) { return this.get(`gun-${type}-${lvl}`, () => this.merge('g', this.gunParts(type, lvl))); }
+  structParts(type: StructType, lvl = 1, links = 0b11, spent = false): Mesh[] {
+    return type === 'wall' ? wall(this, links, lvl) : isWall(type) ? specialWall(this, links, lvl, type) : type === 'gate' ? gateFrame(this, lvl) : isTrap(type) ? trap(this, type, lvl, spent) : isSupport(type) ? support(this, type, lvl) : towerBase(this, type, lvl);
+  }
   /** Bygg uten våpen. Tårnets våpen festes i høyde 1.7. links = retningene en mur går i. */
-  struct(type: StructType, lvl = 1, links = 0b11) { return this.get(`bygg-${type}-${lvl}-${type === 'wall' ? links : 0}`, () => this.merge('b', type === 'wall' ? wall(this, links, lvl) : type === 'gate' ? gateFrame(this, lvl) : towerBase(this, type, lvl))); }
+  struct(type: StructType, lvl = 1, links = 0b11, spent = false) { return this.get(`bygg-${type}-${lvl}-${isWall(type) ? links : 0}${spent ? 'x' : ''}`, () => this.merge('b', this.structParts(type, lvl, links, spent))); }
+  forge() { return this.get('smie', () => this.merge('smie', forge(this))); }
+  portal(found: number, need: number) { return this.get(`portal-${found}`, () => this.merge('portal', portal(this, found, need))); }
+  shard() { return this.get('portaldel', () => this.merge('portaldel', shard(this))); }
   leaf(lvl: number) { return this.get(`dør-${lvl}`, () => this.merge('d', gateLeaf(this, lvl))); }
   core() {
     const p = [this.cyl(2.1, 2.6, 0.5, 8, STONE, { at: [0, 0.25, 0] }), this.cyl(1.6, 1.8, 0.4, 8, DARK, { at: [0, 0.7, 0] })];
@@ -91,9 +123,9 @@ export class Models {
   }
   /** Bulkete form med mørkere underside, til trekroner, stein og busker. */
   private blob(r: number, color: string, at: V3, scale: V3, seed: number, kind: number, rough = 0.22, sub = 2) {
-    const m = CreateIcoSphere('s', { radius: r, subdivisions: sub, flat: false }, this.scene), p = m.getVerticesData(VertexBuffer.PositionKind)!, n = p.length / 3, c = hex(color), col = new Float32Array(n * 4);
+    const m = CreateIcoSphere('s', { radius: r, subdivisions: sub, flat: false }, this.scene), p = m.getVerticesData(VertexBuffer.PositionKind)!, n = p.length / 3, base = hex(color), col = new Float32Array(n * 4);
     for (let i = 0; i < n; i++) {
-      const x = p[i * 3] / r, y = p[i * 3 + 1] / r, z = p[i * 3 + 2] / r, h = Math.sin(x * 4.1 + seed) * Math.sin(y * 3.7 + seed * 1.7) * Math.sin(z * 4.3 + seed * 0.6) + 0.5 * Math.sin((x + y - z) * 6 + seed * 2.3), k = 1 + h * rough, l = 0.68 + 0.42 * Math.min(1, Math.max(0, y * 0.5 + 0.55));
+      const x = p[i * 3] / r, y = p[i * 3 + 1] / r, z = p[i * 3 + 2] / r, h = Math.sin(x * 4.1 + seed) * Math.sin(y * 3.7 + seed * 1.7) * Math.sin(z * 4.3 + seed * 0.6) + 0.5 * Math.sin((x + y - z) * 6 + seed * 2.3), k = 1 + h * rough, l = 0.68 + 0.42 * Math.min(1, Math.max(0, y * 0.5 + 0.55)), c = this.tone(base, kind, y);
       p[i * 3] *= k * scale[0]; p[i * 3 + 1] *= k * scale[1]; p[i * 3 + 2] *= k * scale[2]; col.set([c.r * l, c.g * l, c.b * l, kind], i * 4);
     }
     m.setVerticesData(VertexBuffer.PositionKind, p); m.setVerticesData(VertexBuffer.ColorKind, col); m.position.fromArray(at); return m;
@@ -101,8 +133,25 @@ export class Models {
   /** Fri flate av trekanter, synlig fra begge sider. */
   sheet(tris: V3[][], cols: string[], kind = KIND.plain) {
     const pos: number[] = [], ind: number[] = [], nor: number[] = [], col: number[] = [];
-    tris.forEach((t, k) => { const c = hex(cols[k % cols.length]); for (const o of [[0, 1, 2], [0, 2, 1]]) { const a = Vector3.FromArray(t[o[0]]), n = Vector3.Cross(Vector3.FromArray(t[o[1]]).subtract(a), Vector3.FromArray(t[o[2]]).subtract(a)).normalize(); for (const i of o) { ind.push(pos.length / 3); pos.push(...t[i]); nor.push(n.x, n.y, n.z); col.push(c.r, c.g, c.b, kind); } } });
+    tris.forEach((t, k) => { const c = this.tone(hex(cols[k % cols.length]), kind, k % 2 ? 1 : 0.55); for (const o of [[0, 1, 2], [0, 2, 1]]) { const a = Vector3.FromArray(t[o[0]]), n = Vector3.Cross(Vector3.FromArray(t[o[1]]).subtract(a), Vector3.FromArray(t[o[2]]).subtract(a)).normalize(); for (const i of o) { ind.push(pos.length / 3); pos.push(...t[i]); nor.push(n.x, n.y, n.z); col.push(c.r, c.g, c.b, kind); } } });
     const m = new Mesh('flate', this.scene), v = new VertexData(); v.positions = pos; v.indices = ind; v.normals = nor; v.colors = col; v.uvs = new Array(pos.length / 3 * 2).fill(0); v.applyToMesh(m); return m;
+  }
+  /** Alt som kan stå på et brett. */
+  prop(name: Prop): Mesh {
+    const S = KIND.stone, up = <T,>(n: number, f: (i: number) => T) => Array.from({ length: n }, (_, i) => f(i));
+    switch (name) {
+      case 'palm': case 'broad': case 'fir': { const t = this.trees(), k = ['palm', 'broad', 'fir'].indexOf(name); t.forEach((m, i) => { if (i !== k) m.dispose(); }); return t[k]; }
+      case 'rock': return this.rock(); case 'fern': return this.fern(); case 'bush': return this.bush(); case 'log': return this.log();
+      case 'cactus': { const c = '#5f8f4a', d = '#4f7d40', arm = (s: number, y: number, h: number) => [this.cyl(0.17, 0.17, 0.7, 8, d, { at: [s * 0.45, y, 0], rot: [0, 0, X90] }), this.cyl(0.15, 0.18, h, 8, c, { at: [s * 0.78, y + h / 2 - 0.08, 0] }), this.ball(0.16, c, { at: [s * 0.78, y + h - 0.08, 0] })]; return this.merge('kaktus', [this.cyl(0.27, 0.32, 3, 9, c, { at: [0, 1.5, 0] }), this.ball(0.28, c, { at: [0, 3, 0] }), ...arm(1, 1.3, 1.1), ...arm(-1, 1.8, 0.8), this.ball(0.13, '#e88aa0', { at: [0, 3.3, 0] })], this.tree); }
+      case 'dead': { const t = '#6f5339', b = (x: number, y: number, z: number, l: number, rx: number, rz: number, r = 0.09) => this.cyl(r * 0.35, r, l, 5, t, { at: [x, y, z], rot: [rx, 0, rz] }); return this.merge('dødt tre', [this.cyl(0.16, 0.34, 2.6, 7, t, { at: [0, 1.3, 0], rot: [0.05, 0, 0.06] }), b(0.5, 2.7, 0, 1.6, 0, -0.8, 0.13), b(-0.55, 2.4, 0.1, 1.5, 0.2, 0.95, 0.12), b(-0.1, 3.2, -0.2, 1.7, -0.25, 0.12, 0.13), b(0.95, 3.4, 0.2, 0.9, 0.5, -0.2), b(-1.1, 3, 0.4, 0.9, 0.6, 0.3), b(0.2, 2, 0.5, 1.2, 1, 0), b(0.3, 0.15, 0.3, 0.8, 1.2, -0.8, 0.12), b(-0.35, 0.15, -0.1, 0.8, -0.3, 1.3, 0.12)], this.tree); }
+      case 'crystal': { const c = ['#8f6bd6', '#5fd0e8', '#bff0ff']; return this.merge('krystaller', [this.blob(0.8, STONE, [0, 0.1, 0], [1.2, 0.5, 1.2], 7, S, 0.2, 1), ...up(7, i => { const a = i * 2.4, h = i ? 1 + (i * 37 % 10) * 0.13 : 3.1, r = i ? 0.55 : 0; return this.cyl(0.01, 0.17 + h * 0.07, h, 6, c[i % 3], { at: [Math.cos(a) * r, h / 2, Math.sin(a) * r], rot: [Math.sin(a) * 0.35 * +!!i, 0, -Math.cos(a) * 0.35 * +!!i] }); })]); }
+      case 'shroom': return this.merge('sopp', [[0, 0, 0.62], [0.42, 0.2, 0.36], [-0.3, 0.35, 0.28], [0.1, -0.42, 0.42]].flatMap(([x, z, k], i) => [this.cyl(0.09 * k * 1.6, 0.13 * k * 1.6, k, 7, '#e8dcc4', { at: [x, k / 2, z] }), this.cyl(0.05 * k, 0.62 * k, 0.42 * k, 9, i % 2 ? '#e0703a' : '#c8402f', { at: [x, k * 1.1, z] }), this.ball(0.07 * k, '#fff4e0', { at: [x + 0.25 * k, k * 1.18, z] }), this.ball(0.06 * k, '#fff4e0', { at: [x - 0.18 * k, k * 1.2, z + 0.15 * k] })]));
+      case 'ribs': { const c = '#e8dcc4', p: Mesh[] = [this.cyl(0.13, 0.16, 3.2, 7, c, { at: [0, 0.16, 0], rot: [X90, 0, 0] })]; for (let i = 0; i < 6; i++) { const k = 1 - Math.abs(i - 2.2) * 0.13; for (const s of [1, -1]) p.push(this.cyl(0.07, 0.1, 1.1 * k, 5, c, { at: [s * 0.55 * k, 0.55 * k, i * 0.5 - 1.3], rot: [0, 0, -s * 0.75] }), this.cyl(0.02, 0.07, 0.9 * k, 5, c, { at: [s * 0.72 * k, 1.32 * k, i * 0.5 - 1.3], rot: [0, 0, s * 0.6] })); } p.push(this.ball(0.42, c, { at: [0, 0.38, 1.95] }, [0.8, 0.8, 1.3]), this.ball(0.1, DARK, { at: [0.22, 0.5, 2.15] }), this.ball(0.1, DARK, { at: [-0.22, 0.5, 2.15] })); return this.merge('bein', p); }
+      case 'spire': return this.merge('steinsøyle', [this.blob(0.95, STONE, [0, 0.9, 0], [1, 1.5, 1], 3, S, 0.18), this.blob(0.7, STONE, [0.12, 2.3, 0.05], [1, 1.4, 1], 8, S, 0.2), this.blob(0.5, STONE, [0.05, 3.5, 0], [1.1, 1, 1.1], 12, S, 0.2), this.blob(0.45, STONE, [0.95, 0.25, 0.4], [1, 0.8, 1], 5, S, 0.2, 1)], this.tree);
+      case 'flower': return this.merge('blomster', up(7, i => { const a = i * 2.4, r = 0.12 + i * 0.06, h = 0.26 + (i % 3) * 0.08, x = Math.cos(a) * r, z = Math.sin(a) * r; return [this.cyl(0.012, 0.016, h, 3, '#5f9f4e', { at: [x, h / 2, z] }), this.cyl(0.09, 0.03, 0.06, 6, ['#f2d25e', '#e88aa0', '#f4f0ff', '#8f9cf0'][i % 4], { at: [x, h, z] }), this.ball(0.032, '#f0a63c', { at: [x, h + 0.04, z] })]; }).flat(), this.tree);
+      case 'reed': return this.merge('siv', up(9, i => { const a = i * 2.4, r = i * 0.045, h = 0.9 + (i % 4) * 0.22, x = Math.cos(a) * r, z = Math.sin(a) * r, t: V3 = [Math.sin(a) * 0.1, 0, Math.cos(a) * 0.1]; return [this.cyl(0.008, 0.02, h, 3, '#7a8f4a', { at: [x, h / 2, z], rot: t }), ...(i % 3 ? [] : [this.cyl(0.04, 0.04, 0.24, 6, '#6d4527', { at: [x, h * 0.94, z], rot: t })])]; }).flat(), this.tree);
+      case 'pebble': return this.merge('småstein', [this.blob(0.28, STONE, [0, 0.08, 0], [1.1, 0.7, 1], 4, S, 0.2, 1), this.blob(0.17, STONE, [0.38, 0.05, 0.12], [1, 0.7, 1], 6, S, 0.2, 1), this.blob(0.13, STONE, [-0.2, 0.04, 0.32], [1, 0.7, 1], 9, S, 0.2, 1)], this.tree);
+    }
   }
   trees(): Mesh[] {
     const leaf = KIND.leaf, palm: Mesh[] = [], trunk = '#8b6b48';
@@ -141,7 +190,7 @@ export class Models {
   }
   mountain() {
     const peak = (r: number, h: number, x: number, z: number, seed: number) => {
-      const m = CreateCylinder('f', { diameterTop: 0.6, diameterBottom: r * 2, height: h, tessellation: 16, subdivisions: 7 }, this.scene), p = m.getVerticesData(VertexBuffer.PositionKind)!, n = p.length / 3, col = new Float32Array(n * 4), rock = hex('#74857f'), low = hex('#5b7a5c'), snow = hex('#e8eeec');
+      const m = CreateCylinder('f', { diameterTop: 0.6, diameterBottom: r * 2, height: h, tessellation: 16, subdivisions: 7 }, this.scene), p = m.getVerticesData(VertexBuffer.PositionKind)!, n = p.length / 3, col = new Float32Array(n * 4), H = this.theme?.hills ?? ['#74857f', '#5b7a5c', '#e8eeec'], rock = hex(H[0]), low = hex(H[1]), snow = hex(H[2]);
       for (let i = 0; i < n; i++) {
         const y = p[i * 3 + 1] / h + 0.5, a = Math.atan2(p[i * 3 + 2], p[i * 3]), k = 1 + (Math.sin(a * 5 + seed) * 0.2 + Math.sin(a * 3 + y * 7 + seed * 2) * 0.16) * (1 - y * 0.4);
         p[i * 3] *= k; p[i * 3 + 2] *= k; p[i * 3 + 1] += Math.sin(a * 4 + seed + y * 9) * h * 0.035 * (y > 0.05 ? 1 : 0);

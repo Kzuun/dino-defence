@@ -4,15 +4,16 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import type { Scene } from '@babylonjs/core/scene';
 
-export type Quality = 'lav' | 'middels' | 'hoy';
-export const QUALITY: Record<Quality, { name: string; shadow: number; detail: boolean; grass: number; post: boolean; samples: number; lights: boolean; dpr: number }> = {
-  lav: { name: 'Lav', shadow: 0, detail: false, grass: 0, post: false, samples: 1, lights: false, dpr: 1 },
-  middels: { name: 'Middels', shadow: 1024, detail: true, grass: 0.4, post: true, samples: 1, lights: false, dpr: 1 },
-  hoy: { name: 'Høy', shadow: 2048, detail: true, grass: 1, post: true, samples: 4, lights: true, dpr: 1.5 },
+export type Quality = 'lav' | 'middels' | 'hoy' | 'ultra';
+export const QUALITY: Record<Quality, { name: string; shadow: number; detail: boolean; grass: number; post: boolean; samples: number; lights: boolean; dpr: number; ao: number }> = {
+  lav: { name: 'Lav', shadow: 0, detail: false, grass: 0, post: false, samples: 1, lights: false, dpr: 1, ao: 0 },
+  middels: { name: 'Middels', shadow: 1024, detail: true, grass: 0.4, post: true, samples: 1, lights: false, dpr: 1, ao: 0 },
+  hoy: { name: 'Høy', shadow: 2048, detail: true, grass: 1, post: true, samples: 4, lights: true, dpr: 1.5, ao: 7 },
+  ultra: { name: 'Ultra', shadow: 4096, detail: true, grass: 1, post: true, samples: 4, lights: true, dpr: 2, ao: 14 },
 };
 /** Hva flaten er laget av. Ligger i alfakanalen til fargen på hvert hjørne. */
 export const KIND = { plain: 1, wood: 0.9, metal: 0.8, stone: 0.7, leaf: 0.6, energy: 0.5 };
-type Mode = 'BUILD' | 'TREE' | 'GRASS' | 'GROUND' | 'BEAST' | 'HUMAN' | 'SKY' | 'SOFT';
+type Mode = 'SWIRL' | 'WATER' | 'BUILD' | 'TREE' | 'GRASS' | 'GROUND' | 'BEAST' | 'HUMAN' | 'SKY' | 'SOFT';
 /** Felles for alle materialer: tid og om detaljene er på. */
 export const shared = { time: 0, detail: true };
 
@@ -55,13 +56,13 @@ baseColor.rgb*=mix(.72,1.22,clamp(ddP.y*2.4,0.,1.))*mix(vec3(.92,.98,.9),vec3(1.
   #ifdef DD_DETAIL
   float n=ddF2(g*.9),f=ddN2(g*7.3),b=ddN2(vec2(g.x*19.+n*5.,g.y*13.)),p=ddN2(g*3.4+40.);
   float e=smoothstep(.34,.6,w+(n-.45)*.75+(f-.5)*.18);
-  vec3 grass=baseColor.rgb*(.7+.36*n+.16*f+.2*b*ddFade); grass=mix(grass,grass*vec3(1.2,1.06,.7),smoothstep(.52,.78,p)*.5);
-  float peb=smoothstep(.8,.85,ddN2(g*7.7+n*2.))*smoothstep(.45,.7,p)*ddFade; vec3 dirt=vec3(.72,.58,.41)*(.68+.42*n+.2*f); dirt=mix(dirt,vec3(.6,.57,.52)*(.8+.3*b),peb*.8);
+  vec3 grass=baseColor.rgb*(.7+.36*n+.16*f+.2*b*ddFade); grass=mix(grass,grass*mix(vec3(1.),vec3(1.2,1.06,.7),ddPat.x),smoothstep(.52,.78,p)*.5);
+  float peb=smoothstep(.8,.85,ddN2(g*7.7+n*2.))*smoothstep(.45,.7,p)*ddFade; vec3 dirt=ddTint*(.68+.42*n+.2*f); dirt=mix(dirt,mix(ddTint,vec3(.6,.57,.52),.6)*(.8+.3*b),peb*.8);
   float cd=length(g); float st=(1.-smoothstep(5.6,6.6,cd+(n-.45)*2.4));
   if(st>.01){ float ring=floor(cd/1.05),ang=atan(g.y,g.x)*floor(3.+ring*5.)/6.2832; float ed=min(min(fract(cd/1.05),1.-fract(cd/1.05))*1.05,min(fract(ang),1.-fract(ang))*1.2); float jo=smoothstep(.03,.09,ed); vec3 sl=vec3(.56,.555,.52)*(.8+.22*ddH2(vec2(ring,floor(ang)))+.2*n)*mix(.55,1.,jo); dirt=mix(dirt,sl,st); e=max(e,st); ddBump+=jo*.03*st*ddFade; }
   baseColor.rgb=mix(grass,dirt,e); ddBump+=mix(b*.03+f*.03,f*.035+peb*.05+n*.04,e)*ddFade;
   #else
-  baseColor.rgb=mix(baseColor.rgb*.95,vec3(.62,.5,.36),smoothstep(.3,.7,w));
+  baseColor.rgb=mix(baseColor.rgb*.95,ddTint*.86,smoothstep(.3,.7,w));
   #endif
 }
 #endif
@@ -77,7 +78,7 @@ baseColor.rgb*=mix(.72,1.22,clamp(ddP.y*2.4,0.,1.))*mix(vec3(.92,.98,.9),vec3(1.
   #endif
 }
 #endif
-#if !defined(DD_SKY) && !defined(DD_SOFT)
+#if !defined(DD_SKY) && !defined(DD_SOFT) && !defined(DD_WATER) && !defined(DD_SWIRL)
 baseColor.rgb*=mix(.74,1.04,smoothstep(.36,.6,ddN2(vPositionW.xz*.028+ddTime*vec2(.022,.013))*.72+ddN2(vPositionW.xz*.07+ddTime*.03)*.28));
 #endif
 `;
@@ -93,10 +94,25 @@ color.rgb+=vec3(.75,.86,.9)*.3*pow(1.-max(dot(viewDirectionW,normalW),0.),3.)*(.
 #endif
 #ifdef DD_SKY
 { vec3 d=normalize(vPositionW-vEyePosition.xyz); float h=max(d.y,0.); vec3 sun=normalize(vec3(.55,1.,-.42)); float s=max(dot(d,sun),0.);
-  vec3 c=mix(ddTint,vec3(.36,.6,.78),smoothstep(0.,.2,h)); c=mix(c,vec3(.17,.39,.64),smoothstep(.15,.8,h));
-  c+=vec3(1.,.85,.55)*(pow(s,900.)*3.+pow(s,24.)*.16);
+  vec3 c=mix(ddTint,ddC1,smoothstep(0.,.2,h)); c=mix(c,ddC2,smoothstep(.15,.8,h));
+  if(ddPat.x>.5){ vec2 sq=d.xz/(h+.3)*60.; float st=ddH2(floor(sq)); c+=vec3(.9,.92,1.)*smoothstep(.985,1.,st)*smoothstep(.45,.0,length(fract(sq)-.5))*smoothstep(.1,.4,h)*(.6+.4*sin(ddTime*2.+st*300.)); }
+  c+=vec3(1.,.85,.55)*(pow(s,900.)*3.+pow(s,24.)*.16)*ddPat.y;
   vec2 q=d.xz/(h+.12)*1.1+ddTime*vec2(.006,.004); float n=ddF2(q)+ddF2(q*2.3+5.)*.3,l=ddF2(q+sun.xz*.12)+ddF2((q+sun.xz*.12)*2.3+5.)*.3;
-  float a=smoothstep(.56,.8,n)*smoothstep(.015,.16,h); c=mix(c,mix(vec3(.6,.68,.75),vec3(.9,.885,.85),clamp(.62+(n-l)*3.5,0.,1.)),a*.92); color=vec4(c*.82,1.); }
+  float a=smoothstep(.56,.8,n)*smoothstep(.015,.16,h); c=mix(c,mix(mix(ddTint,ddC2,.45),mix(ddTint,vec3(1.,.97,.92),.6),clamp(.62+(n-l)*3.5,0.,1.)),a*.92); color=vec4(c*.82,1.); }
+#endif
+#ifdef DD_WATER
+{ vec2 g=vPositionW.xz; float t=ddTime; float n=ddN2(g*.8+vec2(t*.25,t*.17))*.6+ddN2(g*2.1-vec2(t*.33,-t*.2))*.4; float edge=smoothstep(0.,.35,ddK);
+#ifdef DD_LAVA
+  float v=ddF2(g*.55+vec2(t*.05,-t*.04)+n*.5); float crust=smoothstep(.42,.62,v+.18*(1.-edge)); vec3 c=mix(mix(ddC1*1.5,ddC2*1.25,n),vec3(.12,.07,.06),crust*.92); color=vec4(c,1.);
+#else
+  vec3 V=normalize(vEyePosition.xyz-vPositionW); float e=.35; float nx=ddN2((g+vec2(e,0.))*1.5+t*.3)-ddN2((g-vec2(e,0.))*1.5+t*.3),nz=ddN2((g+vec2(0.,e))*1.5+t*.3)-ddN2((g-vec2(0.,e))*1.5+t*.3);
+  vec3 N=normalize(vec3(-nx*.35,1.,-nz*.35)); float fr=pow(1.-max(dot(N,V),0.),3.); vec3 L=normalize(vec3(.55,1.,-.42)); float sp=pow(max(dot(N,normalize(L+V)),0.),140.);
+  vec3 c=mix(ddC1,ddC2,edge*.85+.1*n); c=mix(c,ddTint,fr*.65); c+=vec3(1.,.95,.8)*sp*1.4; float foam=smoothstep(.62,.8,n+(1.-edge)*.55); c=mix(c,vec3(.95),foam*.6*(1.-edge)); color=vec4(c,mix(.72,.94,edge));
+#endif
+}
+#endif
+#ifdef DD_SWIRL
+{ vec2 q=ddP.xy/1.35; float r=length(q),a=atan(q.y,q.x); float n=ddN2(vec2(a*1.6+r*5.-ddTime*1.4,r*4.-ddTime*.9)); float w=.5+.5*sin(a*3.+r*9.-ddTime*3.); vec3 c=mix(ddC1,ddC2,n*.7+w*.3)*(1.+.5*smoothstep(.4,0.,r)); color=vec4(c*.72,(1.-smoothstep(.86,1.,r))*.88); if(color.a<.01) discard; }
 #endif
 #ifdef DD_SOFT
 { vec2 q=ddP.xy*2.; float r=length(q); float a=1.-smoothstep(ddPat.x,1.,r);
@@ -106,17 +122,17 @@ color.rgb+=vec3(.75,.86,.9)*.3*pow(1.-max(dot(viewDirectionW,normalW),0.),3.)*(.
 `;
 
 class Detail extends MaterialPluginBase {
-  pat = [0, 0]; tint = Color3.White();
+  pat = [0, 0]; tint = Color3.White(); c1 = Color3.White(); c2 = Color3.White(); lava = false;
   constructor(m: StandardMaterial, private mode: Mode) {
-    super(m, 'Detalj', 200, { DD_BUILD: false, DD_TREE: false, DD_GRASS: false, DD_GROUND: false, DD_BEAST: false, DD_HUMAN: false, DD_SKY: false, DD_SOFT: false, DD_DETAIL: false });
+    super(m, 'Detalj', 200, { DD_BUILD: false, DD_TREE: false, DD_GRASS: false, DD_GROUND: false, DD_BEAST: false, DD_HUMAN: false, DD_SKY: false, DD_SOFT: false, DD_WATER: false, DD_SWIRL: false, DD_LAVA: false, DD_DETAIL: false });
     this._enable(true);
   }
   getClassName() { return 'Detail'; }
-  prepareDefines(d: any) { d['DD_' + this.mode] = true; d.DD_DETAIL = shared.detail; }
+  prepareDefines(d: any) { d['DD_' + this.mode] = true; d.DD_DETAIL = shared.detail; d.DD_LAVA = this.lava; }
   getUniforms() {
-    return { ubo: [{ name: 'ddTime', size: 1, type: 'float' }, { name: 'ddPat', size: 2, type: 'vec2' }, { name: 'ddTint', size: 3, type: 'vec3' }], vertex: 'uniform float ddTime;', fragment: 'uniform float ddTime;uniform vec2 ddPat;uniform vec3 ddTint;' };
+    return { ubo: [{ name: 'ddTime', size: 1, type: 'float' }, { name: 'ddPat', size: 2, type: 'vec2' }, { name: 'ddTint', size: 3, type: 'vec3' }, { name: 'ddC1', size: 3, type: 'vec3' }, { name: 'ddC2', size: 3, type: 'vec3' }], vertex: 'uniform float ddTime;', fragment: 'uniform float ddTime;uniform vec2 ddPat;uniform vec3 ddTint;uniform vec3 ddC1;uniform vec3 ddC2;' };
   }
-  bindForSubMesh(u: any) { u.updateFloat('ddTime', shared.time); u.updateFloat2('ddPat', this.pat[0], this.pat[1]); u.updateColor3('ddTint', this.tint); }
+  bindForSubMesh(u: any) { u.updateFloat('ddTime', shared.time); u.updateFloat2('ddPat', this.pat[0], this.pat[1]); u.updateColor3('ddTint', this.tint); u.updateColor3('ddC1', this.c1); u.updateColor3('ddC2', this.c2); }
   getCustomCode(type: string): any {
     if (type === 'vertex') return {
       CUSTOM_VERTEX_DEFINITIONS: 'varying vec3 ddP;varying vec3 ddN;varying float ddSeed;varying float ddK;',
@@ -141,7 +157,7 @@ ddSeed=fract(float(gl_InstanceID)*.618);
       CUSTOM_FRAGMENT_MAIN_BEGIN: 'float ddBump=0.,ddGloss=0.,ddGlow=0.,ddLeaf=0.;',
       CUSTOM_FRAGMENT_UPDATE_DIFFUSE: DIFFUSE,
       CUSTOM_FRAGMENT_BEFORE_LIGHTS: `
-#if defined(DD_DETAIL) && !defined(DD_SKY) && !defined(DD_SOFT) && !defined(DD_GRASS)
+#if defined(DD_DETAIL) && !defined(DD_SKY) && !defined(DD_SOFT) && !defined(DD_GRASS) && !defined(DD_WATER) && !defined(DD_SWIRL)
 { vec3 dx=dFdx(vPositionW),dy=dFdy(vPositionW),r1=cross(dy,normalW),r2=cross(normalW,dx); float t=dot(dx,r1); vec3 g=sign(t)*(dFdx(ddBump)*r1+dFdy(ddBump)*r2); normalW=normalize(abs(t)*normalW-clamp(g,-abs(t)*1.2,abs(t)*1.2)); }
 #endif
 `,
@@ -150,12 +166,13 @@ ddSeed=fract(float(gl_InstanceID)*.618);
     };
   }
 }
-export function material(scene: Scene, name: string, mode: Mode, o: { pat?: [number, number]; tint?: string } = {}) {
+export function material(scene: Scene, name: string, mode: Mode, o: { pat?: [number, number]; tint?: string; c1?: string; c2?: string; lava?: boolean } = {}) {
   const m = new StandardMaterial(name, scene), p = new Detail(m, mode);
   m.specularColor = mode === 'BUILD' || mode === 'BEAST' ? new Color3(0.55, 0.55, 0.5) : Color3.Black();
-  if (o.pat) p.pat = o.pat; if (o.tint) p.tint = Color3.FromHexString(o.tint);
-  if (mode === 'SOFT' || mode === 'SKY') { m.disableLighting = true; m.emissiveColor = Color3.White(); m.backFaceCulling = false; }
-  if (mode === 'SOFT') { m.alpha = 0.999; m.disableDepthWrite = true; }
+  if (o.pat) p.pat = o.pat; if (o.tint) p.tint = Color3.FromHexString(o.tint); if (o.c1) p.c1 = Color3.FromHexString(o.c1); if (o.c2) p.c2 = Color3.FromHexString(o.c2); p.lava = !!o.lava;
+  if (mode === 'WATER' && !o.lava) m.alpha = 0.95;
+  if (mode === 'SOFT' || mode === 'SKY' || mode === 'WATER' || mode === 'SWIRL') { m.disableLighting = true; m.emissiveColor = Color3.White(); m.backFaceCulling = false; }
+  if (mode === 'SOFT' || mode === 'SWIRL') { m.alpha = 0.999; m.disableDepthWrite = true; }
   if (mode === 'GRASS') m.backFaceCulling = false;
   return m;
 }

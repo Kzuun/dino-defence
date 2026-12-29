@@ -6,23 +6,44 @@ export const BUILD_RADIUS = 13; // ruter fra kjernen
 export const START_SCRAP = 260;
 export const CORE_HP = 1000;
 
-export type GunType = 'mg' | 'cannon' | 'flame';
-export type StructType = 'wall' | 'gate' | GunType;
+export type GunType = 'mg' | 'cannon' | 'flame' | 'ice' | 'volt';
+export type WallType = 'wall' | 'spikewall' | 'stonewall' | 'fence';
+export type TrapType = 'spikes' | 'tar' | 'mine';
+export type SupportType = 'med' | 'scrapper' | 'banner';
+export type StructType = WallType | 'gate' | TrapType | SupportType | GunType;
 export type EnemyType = 'raptor' | 'raider' | 'trike' | 'trex' | 'ptero' | 'digger' | 'stego' | 'apato';
 
 export interface StructDef {
   name: string; info: string; cost: number; hp: number;
-  dmg?: number; rate?: number; range?: number; splash?: number;
+  dmg?: number; rate?: number; range?: number; splash?: number; limit?: number;
 }
 export const STRUCTS: Record<StructType, StructDef> = {
   wall: { name: 'Mur', info: 'Stopper fiender', cost: 15, hp: 320 },
-  gate: { name: 'Port', info: 'Åpnes og lukkes med en knapp', cost: 25, hp: 260 },
+  gate: { name: 'Port', info: 'Åpnes og lukkes', cost: 25, hp: 260 },
   mg: { name: 'Maskingevær', info: 'Rask, mot små fiender', cost: 80, hp: 220, dmg: 4.5, rate: 6, range: 18 },
   cannon: { name: 'Kanon', info: 'Tung, treffer flere', cost: 140, hp: 260, dmg: 42, rate: 0.65, range: 25, splash: 3.5 },
   flame: { name: 'Flammekaster', info: 'Kort hold, svir lenge', cost: 110, hp: 240, dmg: 3, rate: 10, range: 8.5 },
+  spikewall: { name: 'Piggmur', info: 'Skader dem som biter', cost: 24, hp: 340, dmg: 18 },
+  stonewall: { name: 'Steinmur', info: 'Tåler tre ganger så mye', cost: 42, hp: 960 },
+  fence: { name: 'Strømgjerde', info: 'Gir støt og bremser', cost: 48, hp: 380, dmg: 12, rate: 1.1, range: 2.4 },
+  spikes: { name: 'Piggfelle', info: 'Stikker dem som går over', cost: 20, hp: 240, dmg: 15, rate: 1.6 },
+  tar: { name: 'Tjæregrop', info: 'Bremser, og kan brenne', cost: 22, hp: 300, dmg: 22 },
+  mine: { name: 'Mine', info: 'Ett smell i hver bølge', cost: 35, hp: 120, dmg: 190, splash: 4.5 },
+  ice: { name: 'Frosttårn', info: 'Bremser alle den treffer', cost: 120, hp: 240, dmg: 2, rate: 6, range: 11 },
+  volt: { name: 'Lyntårn', info: 'Lyn som hopper videre', cost: 170, hp: 250, dmg: 34, rate: 1.1, range: 16 },
+  med: { name: 'Feltstasjon', info: 'Gir liv og reparerer', cost: 110, hp: 260, dmg: 9, range: 7 },
+  scrapper: { name: 'Skrapverk', info: 'Gir skrap etter hver bølge', cost: 130, hp: 300, dmg: 22, limit: 3 },
+  banner: { name: 'Kampflagg', info: 'Tårnene rundt slår hardere', cost: 120, hp: 240, range: 8 },
 };
-export const BUILD_ORDER: StructType[] = ['wall', 'gate', 'mg', 'cannon', 'flame'];
-export const isGun = (t: string): t is GunType => t === 'mg' || t === 'cannon' || t === 'flame';
+/** De fem første har man fra start. Resten låses opp i treet. */
+export const BUILD_ORDER: StructType[] = ['wall', 'gate', 'mg', 'cannon', 'flame', 'spikewall', 'stonewall', 'fence', 'spikes', 'tar', 'mine', 'ice', 'volt', 'med', 'scrapper', 'banner'];
+export const isGun = (t: string): t is GunType => t === 'mg' || t === 'cannon' || t === 'flame' || t === 'ice' || t === 'volt';
+export const isWall = (t: string): t is WallType => t === 'wall' || t === 'spikewall' || t === 'stonewall' || t === 'fence';
+export const isBarrier = (t: string) => t === 'gate' || isWall(t);
+export const isTrap = (t: string): t is TrapType => t === 'spikes' || t === 'tar' || t === 'mine';
+export const isSupport = (t: string): t is SupportType => t === 'med' || t === 'scrapper' || t === 'banner';
+/** Kampflagg: tillegg i skade per nivå. */
+export const bannerBonus = (lvl: number) => 0.1 + 0.04 * lvl;
 
 export const MAX_LEVEL = 5;
 export const UPGRADE_COST = [0, 0.7, 1.1, 1.6, 2.3]; // andel av grunnprisen
@@ -41,7 +62,14 @@ export const WEAPONS: Record<GunType, WeaponDef> = {
   mg: { name: 'Tårn-maskingevær', info: '', kind: 'hit', dmg: 14, rate: 12, range: 60, ammo: 200, sound: 'mg' },
   cannon: { name: 'Tårnkanon', info: '', kind: 'shell', dmg: 120, rate: 1.3, range: 50, ammo: 14, splash: 4, sound: 'cannon' },
   flame: { name: 'Tårn-flammekaster', info: '', kind: 'cone', dmg: 9, rate: 15, range: 11, ammo: 180, burn: true, sound: 'flame' },
+  ice: { name: 'Tårn-frostkaster', info: '', kind: 'cone', dmg: 7, rate: 12, range: 14, ammo: 180, slow: 2.5, sound: 'frost' },
+  volt: { name: 'Tårn-lynkaster', info: '', kind: 'hit', dmg: 70, rate: 3, range: 40, ammo: 60, chain: 4, sound: 'zap' },
 };
+
+/** Bein til smia fra hver fiende. */
+export const BONES: Record<EnemyType, number> = { raptor: 1, raider: 1, trike: 4, trex: 25, ptero: 1, digger: 2, stego: 5, apato: 30 };
+/** Bein fra alle bølgene før denne. Gis til baser som ble lagret før smia fantes. */
+export const bonesBefore = (wave: number) => WAVES.slice(0, wave).flat().reduce((n, g) => n + g.n * BONES[g.type], 0);
 
 /** Treffkule: f = fremover, y = høyde, r = radius, m = skadefaktor */
 export interface Part { f: number; y: number; r: number; m: number }
@@ -71,7 +99,8 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
 export interface Group { type: EnemyType; n: number; lane: number; at: number; gap: number }
 const g = (type: EnemyType, n: number, lane: number, at: number, gap: number): Group => ({ type, n, lane, at, gap });
 /** Retninger: 0 = nord, 1 = øst, 2 = vest */
-export const LANE_NAMES = ['nord', 'øst', 'vest'];
+/** Gullkledde dyr: større, seigere og med mer bein. */
+export const ELITE_HP = 2.6;
 /** Første brett: 25 bølger. Sjefer kommer i bølge 10, 15, 20 og 25. */
 export const WAVES: Group[][] = [
   [g('raptor', 4, 0, 0, 2.6), g('raider', 1, 0, 7, 1), g('ptero', 1, 0, 11, 1)],
@@ -101,7 +130,7 @@ export const WAVES: Group[][] = [
   [g('trike', 5, 1, 0, 7), g('trex', 1, 0, 6, 1), g('raptor', 22, 0, 8, 1.8), g('raider', 8, 2, 8, 2.8), g('ptero', 5, 1, 14, 3), g('trex', 1, 2, 30, 1), g('apato', 1, 0, 60, 1)],
 ];
 /** Rolig start, brattere mot slutten når tårn og våpen er blitt sterke. */
-export const waveHp = (wave: number) => 1 + 0.03 * wave + 0.0068 * wave * wave;
+export const waveHp = (wave: number) => 1 + 0.03 * wave + 0.0115 * wave * wave;
 
 export const PLAYER_HP = 100;
 export const WALK = 5.6;
@@ -117,7 +146,6 @@ export const REACH = 3.4;
 /** Hvert nivå gjør figuren litt sterkere av seg selv, og gir ett teknologipoeng og én ferdighet. */
 export const LEVEL_UP_HP = 4;
 export const LEVEL_UP_DMG = 0.02;
-export const WAVE_TP = 2;
 export type PerkKey = 'dmg' | 'hp' | 'speed' | 'crit' | 'carry' | 'ammo' | 'repair' | 'regen';
 export const PERKS: Record<PerkKey, { name: string; text: string }> = {
   dmg: { name: 'Skarpskytter', text: '+12 % skade med våpen du holder' },
@@ -132,11 +160,11 @@ export const PERKS: Record<PerkKey, { name: string; text: string }> = {
 export const PERK_MAX = 4;
 export type Difficulty = 'lett' | 'normal' | 'vanskelig';
 export const DIFFICULTY: Record<Difficulty, { name: string; text: string; hp: number; dmg: number; scrap: number }> = {
-  lett: { name: 'Lett', text: 'Rolig start, tøft mot slutten', hp: 1, dmg: 1, scrap: 1 },
-  normal: { name: 'Normal', text: 'Seigere fiender, du må selv være med og skyte', hp: 1.55, dmg: 1.35, scrap: 0.9 },
-  vanskelig: { name: 'Vanskelig', text: 'Svært seige fiender som slår hardt, og mindre skrap', hp: 1.9, dmg: 1.6, scrap: 0.8 },
+  lett: { name: 'Lett', text: 'Rolig start, tøft mot slutten', hp: 1.05, dmg: 1, scrap: 1 },
+  normal: { name: 'Normal', text: 'Seigere fiender, du må selv være med og skyte', hp: 1.6, dmg: 1.4, scrap: 0.88 },
+  vanskelig: { name: 'Vanskelig', text: 'Svært seige fiender som slår hardt, og mindre skrap', hp: 2.1, dmg: 1.7, scrap: 0.78 },
 };
-export const xpNeeded = (level: number) => 45 + 28 * (level - 1);
+export const xpNeeded = (level: number) => 45 + 28 * (level - 1) + 9 * Math.max(0, level - 20) ** 2;
 /** Skrap du får med deg når du prøver en tapt bølge på nytt. */
 export const retryBonus = (wave: number) => 60 + 15 * wave;
 export const waveBonus = (n: number) => 70 + 10 * n;

@@ -1,7 +1,7 @@
 /** Formene på de 20 våpnene, tårnvåpnene i fem nivåer, tårnsoklene, murene og portene. Løp peker mot +Z. */
 import type { Mesh } from '@babylonjs/core/Meshes/mesh';
 import type { GunId } from '../core/arsenal.ts';
-import type { GunType } from '../core/balance.ts';
+import type { GunType, SupportType, TrapType, WallType } from '../core/balance.ts';
 import { CELL_DIRS } from '../core/grid.ts';
 import type { Models } from './models.ts';
 
@@ -35,10 +35,17 @@ const HAND: Record<GunId, (m: Models) => P> = {
   frost: m => [...hold(m, STEEL, 0), m.box(0.16, 0.18, 0.5, '#8fb6c6', { at: [0, 0.04, 0.1] }), m.cyl(0.11, 0.11, 0.4, 8, ICE, { at: [0, 0.22, 0.05], rot: [X, 0, 0] }), tube(m, 0.05, 0.36, STEEL, 0, 0.04, 0.34, 8), tube(m, 0.06, 0.16, ICE, 0, 0.04, 0.68, 8, 0.13), ...[0, 2.1, 4.2].map(a => m.cyl(0.005, 0.03, 0.22, 4, ICE, { at: [Math.cos(a) * 0.12, 0.04 + Math.sin(a) * 0.12, 0.62], rot: [X, 0, 0] }))],
   tesla: m => [...hold(m, DARK, 0.22), m.box(0.15, 0.17, 0.4, '#4b4360', { at: [0, 0.04, 0.08] }), tube(m, 0.035, 0.6, '#b87333', 0, 0.05, 0.28, 6), ...[0.36, 0.48, 0.6, 0.72].map(z => ring(m, 0.095, z, '#b87333', 0.04, 0, 0.05)), m.ball(0.1, PURPLE, { at: [0, 0.05, 0.95] }), m.box(0.03, 0.16, 0.03, PURPLE, { at: [0.06, 0.19, 0.05] }), m.box(0.03, 0.16, 0.03, PURPLE, { at: [-0.06, 0.19, 0.05] })],
   plasma: m => [...hold(m, DARK, 0.2), m.box(0.2, 0.22, 0.55, '#3b4350', { at: [0, 0.04, 0.12] }), m.ball(0.13, '#7dff9a', { at: [0, 0.17, 0.08] }), tube(m, 0.1, 0.45, STEEL, 0, 0.05, 0.38, 8, 0.07), ring(m, 0.13, 0.5, '#7dff9a', 0.05, 0, 0.05), ring(m, 0.12, 0.66, '#7dff9a', 0.05, 0, 0.05), m.box(0.04, 0.24, 0.3, STEEL, { at: [0.13, 0.06, 0.2] }), m.box(0.04, 0.24, 0.3, STEEL, { at: [-0.13, 0.06, 0.2] })],
+  sun: m => [...hold(m, '#f4ead0', 0.28), m.box(0.13, 0.17, 0.5, '#f4ead0', { at: [0, 0.05, 0.12] }), m.box(0.15, 0.05, 0.5, GOLD, { at: [0, 0.05, 0.12] }), tube(m, 0.05, 0.5, GOLD, 0, 0.07, 0.36, 8, 0.03), ...[0.45, 0.6, 0.75].map((z, i) => ring(m, 0.12 - i * 0.02, z, GOLD, 0.03, 0, 0.07)), m.ball(0.09, '#ff7b6b', { at: [0, 0.2, 0.1] }), ...[0, 1, 2, 3, 4, 5].map(i => m.cyl(0.003, 0.025, 0.16, 4, GOLD, { at: [Math.cos(i * 1.047) * 0.13, 0.2 + Math.sin(i * 1.047) * 0.13, 0.1], rot: [0, 0, i * 1.047 - X] }))],
 };
-export const handGun = (m: Models, id: GunId) => HAND[id](m);
+/** forged: 0 = som ny, 1 = gullbeslag, 2 = mesterverk med krystaller. */
+export const handGun = (m: Models, id: GunId, forged = 0): P => {
+  const p = HAND[id](m), z = MUZZLE[id];
+  if (forged) p.push(m.box(0.13, 0.035, 0.22, GOLD, { at: [0, 0.13, 0.08] }), ring(m, 0.075, z - 0.08, GOLD, 0.05, 0, 0.07), ring(m, 0.07, z * 0.55, GOLD, 0.04, 0, 0.07));
+  if (forged > 1) for (const s of [1, -1]) p.push(m.cyl(0.004, 0.04, 0.22, 5, BLUE, { at: [s * 0.1, 0.16, -0.02], rot: [-0.5, 0, -s * 0.6] }), m.cyl(0.004, 0.03, 0.16, 5, ICE, { at: [s * 0.09, 0.12, 0.2], rot: [-0.4, 0, -s * 0.8] }));
+  return p;
+};
 /** Avstand fra grepet til munningen, i modellens mål. */
-export const MUZZLE: Record<string, number> = { rifle: 0.86, smg: 0.52, assault: 1, lmg: 1.1, minigun: 1.05, shotgun: 0.86, autoshotgun: 0.93, dragon: 0.98, revolver: 0.56, hunter: 1.1, crossbow: 0.95, sniper: 1.56, railgun: 1.36, grenade: 0.8, rocket: 1.05, cluster: 0.74, laser: 0.86, frost: 0.84, tesla: 1.05, plasma: 0.83, mg: 1.3, cannon: 1.6, flame: 1.2 };
+export const MUZZLE: Record<string, number> = { rifle: 0.86, smg: 0.52, assault: 1, lmg: 1.1, minigun: 1.05, shotgun: 0.86, autoshotgun: 0.93, dragon: 0.98, revolver: 0.56, hunter: 1.1, crossbow: 0.95, sniper: 1.56, railgun: 1.36, grenade: 0.8, rocket: 1.05, cluster: 0.74, laser: 0.86, frost: 0.84, tesla: 1.05, plasma: 0.83, mg: 1.3, cannon: 1.6, flame: 1.2, ice: 1.2, volt: 1.15, sun: 0.9 };
 
 /** Farger per nivå: tre, stål, oransje, rødt og gull, blå energi. */
 const TRIM = [SAND, STEEL, ORANGE, RED, BLUE];
@@ -59,6 +66,15 @@ export function towerGun(m: Models, type: GunType, lvl: number): P {
     if (lvl < 4) barrel(0, 0, 0.15 + lvl * 0.025, 1.2 + lvl * 0.12); else { barrel(0.22, 0, 0.17, 1.45); barrel(-0.22, 0, 0.17, 1.45); if (lvl === 5) barrel(0, 0.36, 0.17, 1.6); }
     if (lvl >= 2) p.push(m.box(0.12, 0.36, 0.55, metal, { at: [lvl >= 4 ? 0.46 : 0.3, 0, -0.15] }), m.box(0.12, 0.36, 0.55, metal, { at: [lvl >= 4 ? -0.46 : -0.3, 0, -0.15] }));
     if (lvl >= 3) p.push(m.box(0.3, 0.3, 0.3, body, { at: [0, 0, -0.55] }), m.box(0.34, 0.06, 0.34, trim, { at: [0, 0.16, -0.55] }));
+  } else if (type === 'ice') {
+    const nozzle = (x: number, y: number) => p.push(tube(m, 0.08, 0.6, metal, x, y, 0.3, 8, 0.07), tube(m, 0.08, 0.32, ICE, x, y, 0.85, 8, 0.18), ...[0, 2.09, 4.19].map(a => m.cyl(0.004, 0.04, 0.34, 4, ICE, { at: [x + Math.cos(a) * 0.17, y + Math.sin(a) * 0.17, 0.85], rot: [X, 0, 0] })));
+    p.push(m.box(0.4, 0.34, 0.7, '#4c6472'), m.cyl(0.2 + lvl * 0.02, 0.2 + lvl * 0.02, 0.6, 8, ICE, { at: [0, 0.32, -0.12], rot: [X, 0, 0] }), m.cyl(0.24 + lvl * 0.02, 0.24 + lvl * 0.02, 0.1, 8, trim, { at: [0, 0.32, -0.12], rot: [X, 0, 0] }));
+    if (lvl < 3) nozzle(0, 0); else { nozzle(0.17, 0); nozzle(-0.17, 0); if (lvl === 5) nozzle(0, 0.5); }
+  } else if (type === 'volt') {
+    const coil = (x: number, y: number, len: number) => { p.push(tube(m, 0.05, len, '#b87333', x, y, 0.2, 6)); for (let i = 0; i < 4 + lvl; i++) p.push(ring(m, 0.15 - i * 0.008, 0.28 + i * (len - 0.2) / (4 + lvl), '#b87333', 0.045, x, y)); p.push(m.ball(0.13, PURPLE, { at: [x, y, 0.28 + len] })); };
+    p.push(m.box(0.46, 0.4, 0.55, '#4b4360', { at: [0, 0, -0.05] }), m.box(0.5, 0.08, 0.4, trim, { at: [0, 0.22, -0.05] }));
+    if (lvl < 3) coil(0, 0.02, 0.7); else { coil(0.2, 0, 0.75); coil(-0.2, 0, 0.75); if (lvl === 5) coil(0, 0.36, 0.85); }
+    for (const s of [1, -1]) p.push(m.cyl(0.03, 0.05, 0.4 + lvl * 0.05, 5, '#b87333', { at: [s * 0.18, 0.42, -0.2], rot: [-0.2, 0, -s * 0.3] }), m.ball(0.07, PURPLE, { at: [s * (0.25 + lvl * 0.01), 0.66 + lvl * 0.03, -0.25] }));
   } else {
     const nozzle = (x: number, y: number) => p.push(tube(m, 0.08, 0.8, metal, x, y, 0.3, 6, 0.06), tube(m, 0.09, 0.2, trim, x, y, 1, 8, 0.16));
     const r = 0.16 + lvl * 0.02, tank = lvl >= 4 ? '#8c2f22' : RED;
@@ -70,7 +86,7 @@ export function towerGun(m: Models, type: GunType, lvl: number): P {
   return p;
 }
 export function towerBase(m: Models, type: GunType, lvl: number): P {
-  const tint = type === 'mg' ? SAND : type === 'cannon' ? STONE : '#a4553a', trim = TRIM[lvl - 1], foot = lvl >= 4 ? '#4b525c' : tint;
+  const tint = type === 'mg' ? SAND : type === 'cannon' ? STONE : type === 'ice' ? '#8fb6c6' : type === 'volt' ? '#6a5f86' : '#a4553a', trim = TRIM[lvl - 1], foot = lvl >= 4 ? '#4b525c' : tint;
   const p: P = [m.cyl(0.8, 0.95, 0.5, 8, foot, { at: [0, 0.25, 0] }), m.cyl(0.45 + lvl * 0.02, 0.6 + lvl * 0.02, 0.7, 8, DARK, { at: [0, 0.8, 0] }), m.cyl(0.55 + lvl * 0.02, 0.55 + lvl * 0.02, 0.12, 8, trim, { at: [0, 1.2, 0] }),
     m.box(0.1, 0.55, 0.3, STEEL, { at: [0.32, 1.45, 0] }), m.box(0.1, 0.55, 0.3, STEEL, { at: [-0.32, 1.45, 0] })];
   const around = (n: number, off: number, f: (x: number, z: number, a: number) => P) => { for (let i = 0; i < n; i++) { const a = off + i / n * Math.PI * 2; p.push(...f(Math.sin(a), Math.cos(a), a)); } };
@@ -88,6 +104,77 @@ export function towerBase(m: Models, type: GunType, lvl: number): P {
 
 const WALL = [{ a: PLANK, b: '#936b43', rail: '#6f4c2f', cap: '#6f4c2f' }, { a: '#936b43', b: '#87603b', rail: STEEL, cap: STEEL }, { a: '#9a9c96', b: '#8b8d87', rail: '#6f726d', cap: '#b3b5ae' }, { a: '#5f6b76', b: '#55606b', rail: ORANGE, cap: '#39424b' }, { a: '#46505c', b: '#3d4651', rail: BLUE, cap: GOLD }];
 export const wallHeight = (lvl: number) => 1.75 + lvl * 0.13;
+/** Går gjennom retningene en mur går i, og kaller panel for hvert rette stykke. Svarer om muren trenger stolpe. */
+function stretch(links: number, panel: (x: number, z: number, len: number, yaw: number) => void) {
+  const on = (k: number) => (links >> k & 1) === 1; let straight = false;
+  for (const [a, b] of [[0, 1], [2, 3], [4, 7], [5, 6]]) {
+    const [dx, dz] = CELL_DIRS[a], len = Math.hypot(dx, dz), yaw = Math.atan2(-dz, dx);
+    if (on(a) && on(b)) { panel(0, 0, len * 2, yaw); straight = true; } else for (const k of [a, b]) if (on(k)) panel(CELL_DIRS[k][0] / 2, CELL_DIRS[k][1] / 2, len, yaw);
+  }
+  return !(straight && [0, 1, 2, 3, 4, 5, 6, 7].filter(on).length === 2);
+}
+/** De tre murene som låses opp: pigger, stein og strøm. */
+export function specialWall(m: Models, links: number, lvl: number, type: Exclude<WallType, 'wall'>): P {
+  const h = wallHeight(lvl) + (type === 'stonewall' ? 0.2 : 0), trim = TRIM[lvl - 1], p: P = [];
+  const post = stretch(links, (x, z, len, yaw) => {
+    const at = (along: number, y: number, side = 0): [number, number, number] => [x + Math.cos(yaw) * along + Math.sin(yaw) * side, y, z - Math.sin(yaw) * along + Math.cos(yaw) * side], rot: [number, number, number] = [0, yaw, 0], n = Math.round(len);
+    if (type === 'stonewall') {
+      const w = 0.5, c = ['#9a9c96', '#8b8d87', '#7b7d78'], k = Math.round(len / w);
+      for (let r = 0; r < 4; r++) for (let i = 0; i < k; i++) p.push(m.box(len / k - 0.025, h / 4 - 0.025, 0.52 - r * 0.03, c[(i * 2 + r) % 3], { at: at(-len / 2 + len / k * (i + 0.5), h / 4 * (r + 0.5)), rot }));
+      p.push(m.box(len, 0.12, 0.62, '#b3b5ae', { at: at(0, h + 0.04), rot }), m.box(len, 0.08, 0.58, trim, { at: at(0, h * 0.5), rot }));
+      for (let i = 0; i < n * 1.5; i++) p.push(m.box(0.36, 0.34, 0.54, '#9a9c96', { at: at(-len / 2 + 0.33 + i * 0.667, h + 0.26), rot }));
+    } else if (type === 'spikewall') {
+      for (let i = 0; i < n * 3; i++) { const a = -len / 2 + (i + 0.5) / 3; p.push(m.cyl(0.14, 0.15, h, 6, i % 2 ? '#87603b' : '#936b43', { at: at(a, h / 2), rot }), m.cyl(0.005, 0.14, 0.42, 6, '#a0764c', { at: at(a, h + 0.2), rot })); }
+      for (const y of [0.5, 1.3]) p.push(m.box(len, 0.12, 0.36, '#6f4c2f', { at: at(0, y), rot }));
+      for (let i = 0; i < n * 2; i++) for (const s of [1, -1]) { const y = i % 2 ? 1.25 : 0.6; p.push(m.cyl(0.075, 0.004, 0.6 + lvl * 0.05, 5, lvl > 2 ? trim : STEEL, { at: at(-len / 2 + 0.25 + i * 0.5, y + 0.06, s * 0.42), rot: [s * X * -0.86, yaw, 0] })); }
+    } else {
+      for (let i = 0; i <= n; i++) if (i < n || len > 1.9) p.push(m.cyl(0.06, 0.08, h, 6, DARK, { at: at(-len / 2 + i * len / n, h / 2), rot }), m.ball(0.11, i % 2 ? BLUE : PURPLE, { at: at(-len / 2 + i * len / n, h + 0.08) }));
+      for (let k = 0; k < 3 + Math.floor(lvl / 2); k++) p.push(m.box(len, 0.035, 0.035, k % 2 ? ICE : BLUE, { at: at(0, 0.35 + k * (h - 0.5) / (2 + Math.floor(lvl / 2))), rot }));
+      p.push(m.box(len, 0.14, 0.3, '#454d55', { at: at(0, 0.07), rot }), m.box(len, 0.05, 0.32, trim, { at: at(0, 0.16), rot }));
+    }
+  });
+  if (post) p.push(type === 'fence' ? m.cyl(0.13, 0.17, h + 0.1, 8, '#454d55', { at: [0, h / 2, 0] }) : m.box(0.58, h + 0.24, 0.58, type === 'stonewall' ? '#8b8d87' : '#6f4c2f', { at: [0, h / 2 + 0.12, 0] }), type === 'fence' ? m.ball(0.17, BLUE, { at: [0, h + 0.16, 0] }) : m.box(0.68, 0.1, 0.68, trim, { at: [0, h + 0.28, 0] }));
+  return p;
+}
+/** Feller ligger nesten flatt i bakken. */
+export function trap(m: Models, type: TrapType, lvl: number, spent = false): P {
+  const trim = TRIM[lvl - 1], p: P = [];
+  if (type === 'spikes') {
+    p.push(m.box(1.9, 0.08, 1.9, '#454d55', { at: [0, 0.04, 0] })); for (const s of [1, -1]) p.push(m.box(1.94, 0.1, 0.1, trim, { at: [0, 0.06, s * 0.92] }), m.box(0.1, 0.1, 1.94, trim, { at: [s * 0.92, 0.06, 0] }));
+    for (let i = 0; i < 16; i++) p.push(m.cyl(0.003, 0.09, 0.42 + lvl * 0.05, 5, i % 3 ? STEEL : '#aab7c2', { at: [(i % 4 - 1.5) * 0.44, 0.27, (Math.floor(i / 4) - 1.5) * 0.44] }));
+  } else if (type === 'tar') {
+    p.push(m.cyl(0.96, 1, 0.07, 14, '#17130f', { at: [0, 0.03, 0] }), ...[[0.4, 0.3], [-0.45, 0.1], [0.05, -0.5], [-0.1, 0.55]].map(([x, z], i) => m.ball(0.12 + i * 0.03, '#2a221b', { at: [x, 0.06, z] }, [1, 0.5, 1]))); for (let i = 0; i < 9; i++) { const a = i * 0.698; p.push(m.box(0.3, 0.14, 0.22, i % 2 ? '#8d8f8a' : '#7b7d78', { at: [Math.cos(a) * 0.98, 0.07, Math.sin(a) * 0.98], rot: [0, -a, 0] })); }
+    if (lvl > 1) for (let i = 0; i < lvl; i++) p.push(m.cyl(0.01, 0.06, 0.4, 5, trim, { at: [Math.cos(i * 6.283 / lvl) * 0.98, 0.3, Math.sin(i * 6.283 / lvl) * 0.98] }));
+  } else p.push(m.cyl(0.42, 0.55, 0.14, 10, spent ? '#2b2e31' : '#5d7a45', { at: [0, 0.07, 0] }), m.cyl(0.5, 0.5, 0.05, 10, trim, { at: [0, 0.1, 0] }), m.cyl(0.13, 0.15, 0.1, 8, DARK, { at: [0, 0.18, 0] }), m.ball(0.09, spent ? '#454d55' : '#ff7b6b', { at: [0, 0.25, 0] }), ...[0, 1, 2, 3].map(i => m.box(0.5, 0.05, 0.12, '#454d55', { at: [Math.cos(i * X) * 0.62, 0.04, Math.sin(i * X) * 0.62], rot: [0, -i * X, 0] })));
+  return p;
+}
+export function support(m: Models, type: SupportType, lvl: number): P {
+  const trim = TRIM[lvl - 1], p: P = [m.box(1.7, 0.16, 1.7, '#6f726d', { at: [0, 0.08, 0] }), m.box(1.74, 0.06, 1.74, trim, { at: [0, 0.17, 0] })];
+  if (type === 'med') p.push(m.box(1.25, 0.85, 1, '#e9ece8', { at: [0, 0.62, 0] }), m.box(1.35, 0.12, 1.1, RED, { at: [0, 1.1, 0] }), ...[1, -1].flatMap(s => [m.box(0.5, 0.15, 0.03, RED, { at: [0, 0.65, s * 0.515] }), m.box(0.15, 0.5, 0.03, RED, { at: [0, 0.65, s * 0.515] })]), m.cyl(0.05, 0.06, 0.9, 6, STEEL, { at: [0, 1.6, 0] }), m.ball(0.2 + lvl * 0.02, '#7dff9a', { at: [0, 2.15, 0] }), m.cyl(0.32, 0.32, 0.05, 10, trim, { at: [0, 1.95, 0] }));
+  else if (type === 'scrapper') p.push(m.box(1.1, 0.9, 1.1, '#5b5f58', { at: [0, 0.6, 0] }), m.cyl(0.85, 0.45, 0.6, 8, '#7a5a3c', { at: [0, 1.35, 0] }), m.cyl(0.88, 0.88, 0.08, 8, trim, { at: [0, 1.66, 0] }), m.box(0.4, 0.3, 0.3, STEEL, { at: [0.2, 1.65, 0.1], rot: [0.4, 0.5, 0.2] }), m.box(0.3, 0.2, 0.5, ORANGE, { at: [-0.25, 1.68, -0.1], rot: [0.2, 1, 0.3] }), m.cyl(0.13, 0.15, 1.5, 8, DARK, { at: [0.55, 1.2, -0.55] }), m.cyl(0.3, 0.3, 0.12, 10, GOLD, { at: [0, 0.65, 0.6], rot: [X, 0, 0] }), ...[0, 1, 2, 3, 4, 5].map(i => m.box(0.12, 0.12, 0.12, GOLD, { at: [Math.cos(i * 1.047) * 0.33, 0.65 + Math.sin(i * 1.047) * 0.33, 0.6], rot: [0, 0, i * 1.047] })));
+  else p.push(m.cyl(0.45, 0.7, 0.5, 8, STONE, { at: [0, 0.4, 0] }), m.cyl(0.06, 0.08, 3.4, 7, WOOD, { at: [0, 2.1, 0] }), m.ball(0.14, GOLD, { at: [0, 3.85, 0] }), m.box(0.05, 1.3, 1.2, FLAG[lvl - 1], { at: [0, 3, 0.66] }), m.box(0.06, 0.18, 1.2, GOLD, { at: [0, 3.55, 0.66] }), m.box(0.07, 0.5, 0.5, GOLD, { at: [0, 2.95, 0.66], rot: [0.785, 0, 0] }), m.cyl(0.14, 0.14, 0.5, 8, '#8a6242', { at: [0.55, 0.45, 0.3] }), m.cyl(0.15, 0.15, 0.05, 8, SAND, { at: [0.55, 0.72, 0.3] }));
+  return p;
+}
+/** Smia: esse med glør, ambolt, kar og tak. Fire meter bred. */
+export function forge(m: Models): P {
+  const p: P = [m.box(3.9, 0.14, 1.95, '#7b7d78', { at: [0, 0.07, 0] })];
+  for (const [x, z] of [[-1.8, -0.8], [1.8, -0.8], [-1.8, 0.8], [1.8, 0.8]]) p.push(m.box(0.17, 2.5, 0.17, '#6f4c2f', { at: [x, 1.25, z] }));
+  for (const s of [1, -1]) for (let i = 0; i < 9; i++) p.push(m.box(0.48, 0.07, 1.45, i % 2 ? '#a4553a' : '#8c4630', { at: [-1.96 + i * 0.49, 2.72, s * 0.56], rot: [s * 0.5, 0, 0] })); p.push(m.box(4.4, 0.13, 0.2, '#6f4c2f', { at: [0, 3.05, 0] }));
+  for (let r = 0; r < 3; r++) for (let i = 0; i < 3; i++) p.push(m.box(0.46, 0.27, 1.2, ['#8d8f8a', '#7b7d78', '#9a9c96'][(r + i) % 3], { at: [-1.35 + i * 0.47, 0.28 + r * 0.28, -0.2] }));
+  p.push(m.box(1.1, 0.1, 0.9, '#ff7b6b', { at: [-0.88, 0.99, -0.15] }), m.cyl(0.24, 0.42, 2.3, 6, '#7b7d78', { at: [-0.88, 2.4, -0.62] }), m.cyl(0.3, 0.24, 0.2, 6, '#5f7168', { at: [-0.88, 3.6, -0.62] }));
+  p.push(m.cyl(0.24, 0.28, 0.5, 9, '#6d4527', { at: [0.55, 0.39, 0.25] }), m.box(0.62, 0.2, 0.26, DARK, { at: [0.55, 0.78, 0.25] }), m.cyl(0.02, 0.11, 0.3, 6, DARK, { at: [0.98, 0.8, 0.25], rot: [0, 0, -X] }), m.box(0.05, 0.05, 0.5, WOOD, { at: [0.5, 0.93, 0.3], rot: [0, 0.7, 0] }), m.box(0.2, 0.12, 0.12, STEEL, { at: [0.66, 0.95, 0.48], rot: [0, 0.7, 0] }));
+  p.push(m.cyl(0.33, 0.28, 0.5, 10, '#8a6242', { at: [1.45, 0.39, 0.4] }), m.cyl(0.28, 0.28, 0.04, 10, '#5fd0e8', { at: [1.45, 0.62, 0.4] }), m.box(1.1, 0.08, 0.4, WOOD, { at: [1.1, 1.2, -0.7] }), ...[0.75, 1.05, 1.35].map((x, i) => m.box(0.06, 0.6, 0.06, i % 2 ? GOLD : STEEL, { at: [x, 1.5, -0.68], rot: [0, 0, 0.15] })));
+  return p;
+}
+/** Portalbuen. Delene som er funnet, lyser i ringen. */
+export function portal(m: Models, found: number, need: number): P {
+  const p: P = [m.box(3.7, 0.22, 1.7, '#6f726d', { at: [0, 0.11, 0] }), m.box(3.1, 0.2, 1.3, '#8b8d87', { at: [0, 0.3, 0] })], n = need, R = 1.5;
+  for (let i = 0; i < n; i++) { const a = -0.62 + i / (n - 1) * 4.38, x = Math.cos(a) * R, y = 2.05 + Math.sin(a) * R, on = i < found; p.push(m.box(0.62, 0.95, 0.5, i % 2 ? '#7b7d78' : '#8d8f8a', { at: [x, y, 0], rot: [0, 0, a] }), m.cyl(0.02, 0.17, 0.3, 6, on ? '#8f6bd6' : '#2b2e31', { at: [x, y, 0.36], rot: [X, 0, 0] }), m.cyl(0.17, 0.02, 0.3, 6, on ? '#8f6bd6' : '#2b2e31', { at: [x, y, -0.36], rot: [X, 0, 0] })); }
+  for (const s of [1, -1]) p.push(m.cyl(0.02, 0.2, 0.9, 5, on2(found, need), { at: [s * 1.7, 0.75, 0.5], rot: [0, 0, -s * 0.2] }));
+  return p;
+}
+const on2 = (f: number, n: number) => (f >= n ? BLUE : '#5f7168');
+export const shard = (m: Models): P => [m.cyl(0.004, 0.24, 0.55, 6, '#8f6bd6', { at: [0, 0.28, 0] }), m.cyl(0.24, 0.004, 0.42, 6, '#bff0ff', { at: [0, -0.2, 0] })];
 /** Et flatt, sammenhengende panel for hver retning muren går i. Stolpe bare i hjørner og kryss. */
 export function wall(m: Models, links: number, lvl: number): P {
   const c = WALL[lvl - 1], h = wallHeight(lvl), t = 0.3, p: P = [];

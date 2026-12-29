@@ -47,7 +47,7 @@ export class Sfx {
   }
   play(name: string, x?: number, z?: number) {
     if (!this.ctx || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime, gap = name === 'flame' || name === 'frost' ? 0.09 : name === 'hit' ? 0.05 : 0.03;
+    const now = this.ctx.currentTime, gap = name === 'flame' || name === 'frost' || name === 'ice' || name === 'fence' ? 0.09 : name === 'hit' ? 0.05 : 0.03;
     if (now - (this.last.get(name) ?? -1) < gap) return;
     this.last.set(name, now);
     const p = { x, z };
@@ -89,7 +89,7 @@ export class Sfx {
       case 'detach': this.burst({ t: 0.12, f: 2400, g: 0.3, type: 'bandpass' }); this.tone({ t: 0.2, f: 260, f2: 420, g: 0.2, type: 'square', delay: 0.06 }); break;
       case 'attach': this.tone({ t: 0.15, f: 420, f2: 210, g: 0.2, type: 'square' }); this.burst({ t: 0.12, f: 2400, g: 0.3, type: 'bandpass', delay: 0.08 }); break;
       case 'repair': this.burst({ t: 0.06, f: 3200, g: 0.12, type: 'bandpass' }); break;
-      case 'reload': this.burst({ t: 0.05, f: 2600, g: 0.2, type: 'bandpass' }); this.burst({ t: 0.06, f: 1900, g: 0.25, type: 'bandpass', delay: 0.9 }); break;
+      case 'reload': this.burst({ t: 0.05, f: 2600, g: 0.16, type: 'bandpass' }); break;
       case 'empty': this.burst({ t: 0.04, f: 3500, g: 0.16, type: 'bandpass' }); break;
       case 'ouch': this.tone({ t: 0.18, f: 240, f2: 130, g: 0.3, type: 'triangle' }); this.burst({ t: 0.12, f: 900, g: 0.25 }); break;
       case 'corehit': this.tone({ t: 0.35, f: 300, f2: 220, g: 0.25, type: 'square', ...p }); break;
@@ -97,6 +97,16 @@ export class Sfx {
       case 'cleared': [392, 494, 587, 784].forEach((f, i) => this.tone({ t: 0.35, f, g: 0.15, type: 'triangle', delay: i * 0.12 })); break;
       case 'lost': [330, 262, 196, 131].forEach((f, i) => this.tone({ t: 0.6, f, g: 0.2, type: 'sawtooth', delay: i * 0.3 })); break;
       case 'level': [660, 880, 1100].forEach((f, i) => this.tone({ t: 0.2, f, g: 0.12, delay: i * 0.09 })); break;
+      case 'magout': this.burst({ t: 0.05, f: 2400, g: 0.2, type: 'bandpass' }); this.burst({ t: 0.09, f: 700, g: 0.18, delay: 0.42 }); break;
+      case 'magin': this.burst({ t: 0.04, f: 1700, g: 0.26, type: 'bandpass' }); this.tone({ t: 0.05, f: 320, f2: 190, g: 0.12, type: 'square' }); break;
+      case 'ice': this.burst({ t: 0.25, f: 4200, f2: 2600, g: 0.1, type: 'bandpass', ...p }); break;
+      case 'volt': this.tone({ t: 0.2, f: 760, f2: 140, g: 0.18, type: 'sawtooth', vib: 420, ...p }); this.burst({ t: 0.2, f: 5600, g: 0.26, type: 'highpass', ...p }); break;
+      case 'fence': this.burst({ t: 0.1, f: 6200, g: 0.16, type: 'highpass', ...p }); break;
+      case 'spike': this.burst({ t: 0.09, f: 3000, g: 0.25, type: 'bandpass', ...p }); this.tone({ t: 0.1, f: 1200, f2: 500, g: 0.09, type: 'triangle', ...p }); break;
+      case 'forge': [0, 0.22, 0.44].forEach(d => { this.tone({ t: 0.35, f: 1450, f2: 1380, g: 0.16, type: 'triangle', delay: d }); this.burst({ t: 0.05, f: 4200, g: 0.3, type: 'bandpass', delay: d }); }); break;
+      case 'bone': [880, 1175].forEach((f, i) => this.tone({ t: 0.16, f, g: 0.1, type: 'triangle', delay: i * 0.06, ...p })); break;
+      case 'part': [523, 659, 784, 1047, 1319].forEach((f, i) => this.tone({ t: 0.6, f, g: 0.12, delay: i * 0.1 })); break;
+      case 'portal': this.tone({ t: 1.6, f: 90, f2: 620, g: 0.25, type: 'sawtooth', vib: 30 }); this.burst({ t: 1.6, f: 300, f2: 3600, g: 0.3, type: 'bandpass' }); break;
       case 'ui': this.tone({ t: 0.05, f: 700, g: 0.08, type: 'triangle' }); break;
       case 'no': this.tone({ t: 0.12, f: 160, g: 0.18, type: 'square' }); break;
     }

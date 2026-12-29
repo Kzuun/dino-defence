@@ -6,7 +6,10 @@ import { Color3 } from '@babylonjs/core/Maths/math.color';
 import '@babylonjs/core/Culling/ray';
 import * as B from '../core/balance.ts';
 import { center, edgeDistance, isCore, toCell } from '../core/grid.ts';
-import { SLOTS, techById, type Tech } from '../core/arsenal.ts';
+import type { GunId, Tech } from '../core/arsenal.ts';
+import { BONUS, PARTS_NEEDED, STAGES } from '../core/stages.ts';
+import { forgePanel, mapPanel, treePanel } from './panels.ts';
+import { useModels } from './icons.ts';
 import { emptyInput, Sim, type Save, type Struct } from '../core/sim.ts';
 import { Hud, type MenuButton } from './hud.ts';
 import { Input, type Action } from './input.ts';
@@ -42,7 +45,7 @@ function pace(ms: number) {
   const fps = fpsN * 1000 / fpsT; $fps.textContent = settings.fps ? `${Math.round(fps)} bilder/s · ${QUALITY[quality()].name}` : ''; fpsT = fpsN = fpsMin = 0;
   if (document.hidden || (warm -= 1) > 0) return;
   slowT = fps < 42 ? slowT + 1 : Math.max(0, slowT - 0.5);
-  if (settings.quality === 'auto' && slowT >= 4 && settings.auto !== 'lav') { settings.auto = settings.auto === 'hoy' ? 'middels' : 'lav'; store.set(SET_KEY, settings); applyQuality(); if (state === 'play') hud.toast(`Grafikken er senket til ${QUALITY[settings.auto].name.toLowerCase()} for jevnere bilde`); }
+  if (settings.quality === 'auto' && slowT >= 4 && settings.auto !== 'lav') { settings.auto = settings.auto === 'hoy' || settings.auto === 'ultra' ? 'middels' : 'lav'; store.set(SET_KEY, settings); applyQuality(); if (state === 'play') hud.toast(`Grafikken er senket til ${QUALITY[settings.auto].name.toLowerCase()} for jevnere bilde`); }
 }
 const $fps = document.getElementById('fps')!;
 sfx.setVolume(settings.volume);
@@ -60,7 +63,7 @@ function fresh(diff = settings.diff) { const s = new Sim((Math.random() * 1e9) |
 const me = () => sim.players.get(ME)!;
 const save = () => { if (sim.phase === 'build') { store.set(SAVE_KEY, sim.save()); dirtySave = false; } };
 
-let begun = false;
+let begun = false; useModels(view.models);
 function use(s: Sim) {
   begun = true;
   sim = s; view.reset(); build = null; countdown = -1; acc = 0; checkpoint = null;
@@ -69,7 +72,7 @@ function use(s: Sim) {
 function play() { hud.close(); hud.show(true); state = 'play'; canvas.focus(); sfx.start(); sfx.suspend(false); if (input.device === 'kb') input.lock(); input.end(); }
 function begin(s: Sim, intro: boolean) {
   use(s); play();
-  hud.message(intro ? 'Bygg forsvaret ditt' : `Bølge ${sim.wave + 1} venter`, intro ? `Trykk ${input.label('build')} for å bygge murer og tårn` : 'Basen din står slik du forlot den', 5);
+  hud.message(intro ? 'Bygg forsvaret ditt' : sim.wave ? `Bølge ${sim.wave + 1} venter` : sim.info.name, intro ? `Trykk ${input.label('build')} for å bygge murer og tårn` : sim.wave ? 'Basen din står slik du forlot den' : sim.info.text, 5);
 }
 
 // ---------- Menyer ----------
@@ -77,28 +80,35 @@ const CONTROLS = `<table><tr><th>Handling</th><th>Mus og tastatur</th><th>Contro
 <tr><td>Gå, løp, hopp</td><td>WASD, Shift, Mellomrom</td><td>Venstre spak, trykk den inn, A</td></tr>
 <tr><td>Sikt og skyt</td><td>Høyre og venstre museknapp</td><td>LT og RT</td></tr>
 <tr><td><b>Bygge: gå inn og ut</b></td><td>B</td><td>Y</td></tr>
-<tr><td>Velg mur, port eller tårn</td><td>1 til 5, eller musehjulet</td><td>LB og RB</td></tr>
+<tr><td>Velg hva du bygger</td><td>1 til 9, musehjulet, eller klikk i linjen</td><td>LB og RB</td></tr>
 <tr><td>Sett ned (hold for mur)</td><td>Venstreklikk</td><td>A</td></tr>
 <tr><td>Snu kameraet i byggemodus</td><td>Hold høyre museknapp</td><td>Høyre spak</td></tr>
-<tr><td>Ta av eller sette på tårnvåpen, åpne port</td><td>E</td><td>X</td></tr>
-<tr><td>Bytt våpen</td><td>1 til 3, eller musehjulet</td><td>Styrekryss ned</td></tr>
+<tr><td>Ta tårnvåpen, åpne port, bruke smia og portalen</td><td>E</td><td>X</td></tr>
+<tr><td>Bytt våpen</td><td>1 til 4, eller musehjulet</td><td>Styrekryss ned</td></tr>
 <tr><td>Oppgrader det du står ved</td><td>U</td><td>Styrekryss høyre</td></tr>
 <tr><td>Reparer</td><td>Hold F</td><td>Hold LB</td></tr>
 <tr><td>Selg (byggemodus)</td><td>X</td><td>Styrekryss ned</td></tr>
 <tr><td>Slipp tårnvåpen, lad om</td><td>Q, R</td><td>B, RB</td></tr>
 <tr><td>Fart 1x, 2x og 3x under bølgen</td><td>V</td><td>Trykk inn høyre spak</td></tr>
 <tr><td>Start neste bølge automatisk</td><td>N</td><td>I innstillingene</td></tr>
-<tr><td>Start bølgen, teknologi og våpen</td><td>G, T</td><td>Styrekryss opp, venstre</td></tr>
+<tr><td>Start bølgen, åpne teknologitreet</td><td>G, T</td><td>Styrekryss opp, venstre</td></tr>
+<tr><td>Reisekart mellom brettene</td><td>M</td><td>I pausemenyen</td></tr>
 <tr><td>Vis eller skjul tastene, pause</td><td>H, Esc</td><td>View, Meny</td></tr></table>`;
 function mainMenu() {
   state = 'menu'; hud.show(false); input.unlock();
   const data = store.get<Save>(SAVE_KEY), coarse = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
   const b: MenuButton[] = [];
-  if (data) b.push({ text: `Fortsett fra bølge ${data.wave + 1}`, main: true, run: () => { try { begin(Sim.load(data), false); } catch { store.del(SAVE_KEY); mainMenu(); } } });
+  if (data) b.push({ text: `Fortsett fra bølge ${data.wave + 1}<small>${STAGES[data.stage ?? 0].name}</small>`, html: true, main: true, run: () => { try { resume(data); } catch { store.del(SAVE_KEY); mainMenu(); } } });
   b.push({ text: 'Nytt spill', main: !data, run: () => newGame(!!data) }, { text: 'Styring', run: () => info(mainMenu) }, { text: 'Innstillinger', run: () => options(mainMenu) }, { text: 'Hent lagret fil', run: importSave });
   // Bare på nettsiden: samme spill som zip, til bruk uten nett.
   if (location.protocol.startsWith('http')) b.push({ text: 'Last ned til PC', run: () => { const a = document.createElement('a'); a.href = 'DinoDefence.zip'; a.download = 'DinoDefence.zip'; a.click(); } });
-  hud.menu(`<h1>Dino Defence</h1><p>Bygg tårn rundt kjernen og hold ut ${B.WAVES.length} bølger. Lås opp nye våpen underveis, eller ta våpenet av et tårn og bruk det selv.${coarse ? '<br><br>Denne versjonen er laget for PC. Med controller kan du også prøve den her. Berøringsstyring kommer.' : ''}</p>`, b);
+  hud.menu(`<h1>Dino Defence</h1><p>Bygg tårn rundt kjernen og hold ut 25 bølger på hvert av de ti brettene. Lås opp våpen i teknologitreet, smi dem bedre i smia, eller ta våpenet av et tårn og bruk det selv.${coarse ? '<br><br>Denne versjonen er laget for PC. Med controller kan du også prøve den her. Berøringsstyring kommer.' : ''}</p>`, b);
+}
+/** Henter en lagret base. Gamle lagringer får poengene sine tilbake, siden treet er nytt. */
+function resume(data: any) {
+  const s = Sim.load(data); begin(s, false); save(); if (data.v >= 3) return;
+  state = 'pause'; input.unlock(); const p = me();
+  hud.menu(`<h2>Teknologitreet er nytt</h2><p>Våpnene dine har du fortsatt. Resten av poengene har du fått tilbake, så du har ${p.tp} å bruke. Du har også fått ${Math.floor(p.bones)} bein til den nye smia, for bølgene du alt har slått.</p>`, [{ text: 'Åpne treet', main: true, run: () => tree() }, { text: 'Rett til spillet', run: play }]);
 }
 function newGame(replaces: boolean) {
   const start = (d: B.Difficulty) => () => { settings.diff = d; store.set(SET_KEY, settings); begin(fresh(d), true); };
@@ -117,35 +127,55 @@ function options(back: () => void, inGame = false) {
 function pause() {
   if (state !== 'play') return;
   state = 'pause'; input.unlock(); sfx.suspend(true);
-  hud.menu(`<h2>Pause</h2><p>${sim.phase === 'build' ? 'Basen er lagret.' : 'Går du til hovedmenyen nå, starter denne bølgen på nytt neste gang.'}</p>`, [{ text: 'Fortsett', main: true, run: play }, { text: 'Styring', run: () => info(again) }, { text: 'Innstillinger', run: () => options(again, true) }, { text: 'Lagre til fil', run: exportSave }, { text: 'Hovedmeny', run: mainMenu }]);
+  hud.menu(`<h2>Pause</h2><p>${sim.phase === 'build' ? 'Basen er lagret.' : 'Går du til hovedmenyen nå, starter denne bølgen på nytt neste gang.'}</p>`, [{ text: 'Fortsett', main: true, run: play }, { text: 'Styring', run: () => info(again) }, { text: 'Reisekart', run: () => atlas(again) }, { text: 'Innstillinger', run: () => options(again, true) }, { text: 'Lagre til fil', run: exportSave }, { text: 'Hovedmeny', run: mainMenu }]);
   save();
 }
 const again = () => { state = 'play'; pause(); };
-let treeSlot = 0, treeTab = 0;
+let treeSlot = 0, forgeGun: GunId = 'rifle';
 /** Figurens nivå, teknologitreet og våpenplassene. */
 function tree(focus?: string) {
-  const p = me(); state = 'pause'; input.unlock();
-  const again = (f?: string) => tree(f), no = (why: string) => { if (why) sfx.play('no'); };
-  hud.tree(sim, p, treeSlot, treeTab, {
+  const p = me(); state = 'pause'; input.unlock(); treeSlot = Math.min(treeSlot, p.slots.length - 1);
+  hud.panel(treePanel(sim, p, treeSlot, {
     close: play,
-    tab: i => { treeTab = i; sfx.play('ui'); again('tab' + i); },
-    perk: k => { sim.request(ME, 'perk', { key: k }); sfx.play('upgrade'); dirtySave = true; again(); },
-    slot: i => { treeSlot = i; sfx.play('ui'); again(String(i)); },
+    perk: k => { sim.request(ME, 'perk', { key: k }); sfx.play('upgrade'); dirtySave = true; tree(); },
+    slot: i => { treeSlot = i; sfx.play('ui'); tree(String(i)); },
+    reset: () => { const back = () => tree(); hud.menu('<h2>Nullstille treet?</h2><p>Du får alle poengene tilbake og kan velge på nytt. Våpen du har smidd på, beholder det som er smidd. Bygg som står, blir stående.</p>', [{ text: 'Nullstill', main: true, run: () => { const why = sim.request(ME, 'respec'); if (why) { hud.toast(why); sfx.play('no'); } else sfx.play('sell'); treeSlot = 0; save(); back(); } }, { text: 'Avbryt', run: back }]); hud.back = back; },
     tech: (t: Tech) => {
+      if (t.id === 'start') return;
       if (t.gun && sim.owns(p, t.gun)) sim.request(ME, 'equip', { gun: t.gun, slot: treeSlot });
-      else { const why = sim.request(ME, 'tech', { id: t.id }); no(why); if (why) return; if (t.gun && !p.slots.includes(t.gun)) { const at = p.slots.indexOf(null); if (at >= 0) treeSlot = at; sim.request(ME, 'equip', { gun: t.gun, slot: treeSlot }); } }
+      else { const why = sim.request(ME, 'tech', { id: t.id }); if (why) { sfx.play('no'); return; } if (t.gun && !p.slots.includes(t.gun)) sim.request(ME, 'equip', { gun: t.gun, slot: treeSlot }); if (t.gun) treeSlot = p.slots.indexOf(t.gun); }
       if (t.gun && !p.held && p.slots[treeSlot] === t.gun) sim.request(ME, 'slot', { slot: treeSlot });
-      dirtySave = true; events(); again(t.id);
+      dirtySave = true; events(); tree(t.id);
     },
-  }, focus);
+  }, focus), play, focus);
+}
+/** Smia: oppgrader våpnene du bærer og utstyret ditt. */
+function smithy(focus?: string) {
+  const p = me(); state = 'pause'; input.unlock(); if (!p.slots.includes(forgeGun) || !focus) forgeGun = sim.gunId(p);
+  const buy = (a: object, f: string) => { const why = sim.request(ME, 'forge', a); if (why) { sfx.play('no'); return; } dirtySave = true; events(); smithy(f); };
+  hud.panel(forgePanel(sim, p, forgeGun, { close: play, gun: g => { forgeGun = g; sfx.play('ui'); smithy(g); }, mod: (gun, mod) => buy({ gun, mod }, mod), gear: gear => buy({ gear }, gear) }), play, focus);
+}
+/** Kartet over alle brettene. */
+function atlas(back: () => void, text = 'Neste brett åpner når du har slått bølge 10.') {
+  state = 'pause'; input.unlock();
+  hud.panel(mapPanel(sim, { text, close: back, go: i => {
+    const s = STAGES[i], here = () => atlas(back, text), cancel = { text: 'Tilbake', run: here };
+    if (!sim.open(i)) { sfx.play('no'); return; }
+    if (sim.phase === 'wave') { hud.menu('<h2>Bølgen er i gang</h2><p>Du kan reise når den er slått.</p>', [{ ...cancel, main: true }]); return; }
+    const old = sim.bases[i], base = i === sim.stage ? (sim.phase === 'build' ? sim.wave : 0) : old ? old.wave || +(old.structs.length > 0) : 0, go = (fresh: boolean) => () => { const n = sim.travel(i, fresh); sfx.start(); sfx.play('portal'); begin(n, false); save(); };
+    if (i === sim.stage && sim.phase === 'build') { hud.menu(`<h2>${s.name}</h2><p>Du er her nå, på bølge ${sim.wave + 1}.</p>`, [{ text: 'Spill videre', main: true, run: play }, ...(base ? [{ text: 'Riv basen og start brettet på nytt', run: go(true) }] : []), cancel]); return; }
+    hud.menu(`<h2>${s.name}</h2><p>${s.text}. ${s.waves} bølger, ${s.lanes.length} veier inn.${base ? ` Basen din står på bølge ${(old?.wave ?? base) + 1}.` : ''}</p>`, [{ text: base ? 'Reis til basen' : 'Reis hit', main: true, run: go(false) }, ...(base ? [{ text: 'Start på nytt', run: go(true) }] : []), cancel]);
+  } }), back, String(sim.stage));
 }
 function lost() {
   state = 'pause'; input.unlock(); const back = checkpoint;
   hud.menu(`<h2>Kjernen falt i bølge ${sim.wave + 1}</h2><p>Du får basen tilbake slik den var før bølgen, og ${B.retryBonus(sim.wave)} ekstra skrap til å gjøre noe annerledes.</p>`, [{ text: 'Prøv bølgen på nytt', main: true, run: () => { if (!back) return mainMenu(); const s = Sim.load(back); s.scrap += B.retryBonus(s.wave); begin(s, false); save(); } }, { text: 'Hovedmeny', run: mainMenu }]);
 }
 function won() {
-  state = 'pause'; input.unlock(); store.del(SAVE_KEY); const p = me();
-  hud.menu(`<h1>Basen holdt</h1><p>Alle ${B.WAVES.length} bølgene er slått. Du nådde nivå ${p.level} og felte ${p.kills} fiender selv.</p>`, [{ text: 'Spill igjen', main: true, run: () => newGame(false) }, { text: 'Hovedmeny', run: mainMenu }]);
+  state = 'pause'; input.unlock(); const p = me(), at = sim.stage, next = at < BONUS - 1 ? at + 1 : at === BONUS ? 0 : sim.open(BONUS) ? BONUS : at, moved = sim.travel(next);
+  store.set(SAVE_KEY, moved.save()); // seieren er lagret selv om siden lukkes nå
+  const text = at === BONUS ? 'Himmeløya er din, og Solkanonen ligger i sekken.' : at === BONUS - 1 ? (sim.open(BONUS) ? 'Alle ti brettene er slått. Portalen til Himmeløya står åpen.' : `Alle ti brettene er slått. Finn ${PARTS_NEEDED - sim.parts.length} portaldeler til for å åpne bonusbrettet.`) : `Neste brett er ${STAGES[next].name}: ${STAGES[next].text.toLowerCase()}.`;
+  hud.menu(`<h1>Basen holdt</h1><p>Alle ${sim.waves.length} bølgene på ${sim.info.name} er slått. Du er nivå ${p.level} og har felt ${p.kills} fiender selv. ${text}</p>`, [...(next !== at && at !== BONUS ? [{ text: `Reis til ${STAGES[next].name}`, main: true, run: () => { sfx.play('portal'); begin(moved, false); save(); } }] : []), { text: 'Reisekart', main: next === at || at === BONUS, run: () => atlas(won) }, { text: 'Hovedmeny', run: mainMenu }]);
 }
 function exportSave() {
   const data = sim.phase === 'build' ? sim.save() : checkpoint; if (!data) return;
@@ -153,7 +183,7 @@ function exportSave() {
 }
 function importSave() {
   const f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json';
-  f.onchange = async () => { try { const s = Sim.load(JSON.parse(await f.files![0].text())); begin(s, false); save(); } catch { hud.menu('<h2>Filen kunne ikke leses</h2><p>Velg en fil du har lagret fra Dino Defence.</p>', [{ text: 'Tilbake', main: true, run: mainMenu }]); } };
+  f.onchange = async () => { try { resume(JSON.parse(await f.files![0].text())); } catch { hud.menu('<h2>Filen kunne ikke leses</h2><p>Velg en fil du har lagret fra Dino Defence.</p>', [{ text: 'Tilbake', main: true, run: mainMenu }]); } };
   f.click();
 }
 document.addEventListener('pointerlockchange', () => { if (input.locked && state !== 'play') { input.unlock(); return; } if (!input.locked && state === 'play' && input.device === 'kb') pause(); });
@@ -194,8 +224,8 @@ const project = (x: number, y: number, z: number) => {
 
 function swapGun(to: number, dir: number) {
   const p = me(); if (p.dead > 0) return;
-  if (to < 0) { to = p.slot; do to = (to + dir + SLOTS) % SLOTS; while (!p.slots[to]); if (to === p.slot && !p.held) return; }
-  if (to < SLOTS) act('slot', { slot: to });
+  const n = p.slots.length; if (to < 0) { to = p.slot; do to = (to + dir + n) % n; while (!p.slots[to]); if (to === p.slot && !p.held) return; }
+  if (to < n) act('slot', { slot: to });
 }
 function control(dt: number) {
   const p = me(), i = p.input, prompts: [Action, string][] = [];
@@ -203,6 +233,7 @@ function control(dt: number) {
   if (input.hit('pause')) { pause(); return null; }
   if (input.hit('help')) { settings.help = !settings.help; store.set(SET_KEY, settings); }
   if (input.hit('perk')) { tree(); return null; }
+  if (input.hit('map')) { atlas(play); return null; }
   if (input.hit('build') || (build && input.hit('cancel'))) setBuild(build ? null : lastBuild);
   if (input.hit('speed')) { settings.rate = settings.rate % 3 + 1; store.set(SET_KEY, settings); sfx.play('ui'); }
   if (input.hit('auto')) { settings.next = !settings.next; store.set(SET_KEY, settings); sfx.play('ui'); if (!settings.next) countdown = -1; else if (sim.wave > 0 && sim.phase === 'build') countdown = 10; }
@@ -222,10 +253,11 @@ function control(dt: number) {
       if (cursor.x < 0 || cursor.x > innerWidth) buildYaw -= Math.sign(cursor.x) * Math.min(60, Math.abs(cursor.x < 0 ? cursor.x : cursor.x - innerWidth)) * 0.0022;
       cursor.x = Math.max(0, Math.min(innerWidth, cursor.x)); cursor.y = Math.max(0, Math.min(innerHeight, cursor.y));
     }
-    const n = (pad ? (input.hit('next') ? 1 : 0) - (input.hit('prev') ? 1 : 0) : input.wheel), o = B.BUILD_ORDER;
+    const n = (pad ? (input.hit('next') ? 1 : 0) - (input.hit('prev') ? 1 : 0) : input.wheel), o = B.BUILD_ORDER.filter(t => sim.unlocked(t)), over = pad ? null : hud.slotAt(cursor.x, cursor.y);
+    if (over && input.hit('place')) { setBuild(over); sfx.play('ui'); }
     if (n) { setBuild(o[(o.indexOf(build) + Math.sign(n) + o.length) % o.length]); sfx.play('ui'); }
     if (input.digit && o[input.digit - 1]) { setBuild(o[input.digit - 1]); sfx.play('ui'); }
-    const g = groundAt(cursor.x, cursor.y); cell = g ? { x: toCell(g.x), z: toCell(g.z) } : null;
+    const g = groundAt(cursor.x, cursor.y); cell = g && !over ? { x: toCell(g.x), z: toCell(g.z) } : null;
     if (cell) {
       const s = sim.structAt(cell.x, cell.z);
       if (s) {
@@ -237,7 +269,7 @@ function control(dt: number) {
         const why = sim.whyNot(build, cell.x, cell.z); bad = !!why;
         tip = why || `${hud.key('place')}Bygg ${B.STRUCTS[build].name.toLowerCase()} for ${B.STRUCTS[build].cost}`;
         // Hold inne for å trekke en rekke med murer.
-        if (input.hit('place') || (build === 'wall' && !why && input.down('place'))) act('place', { type: build, x: cell.x, z: cell.z });
+        if (input.hit('place') || (B.isWall(build) && !why && input.down('place'))) act('place', { type: build, x: cell.x, z: cell.z });
       }
     }
   } else {
@@ -254,13 +286,16 @@ function control(dt: number) {
       const item = [...sim.items.values()].find(t => Math.hypot(t.x - p.x, t.z - p.z) < B.REACH);
       const t = nearest(s => s.type === 'gate' || s.gun || (B.isGun(s.type) && p.held?.type === s.type)), go = (text: string, action: string, id: number) => { prompts.unshift(['interact', text]); if (input.hit('interact')) act(action, { id }); };
       const name = t ? B.STRUCTS[t.type].name.toLowerCase() : '';
-      if (item) go(`${p.held ? 'Bytt til' : 'Plukk opp'} ${B.WEAPONS[item.gun.type].name.toLowerCase()}`, 'pickup', item.id);
+      const F = sim.grid.forge, O = sim.grid.portal, td = t ? edgeDistance(p.x, p.z, t.x, t.z) : 9, place = (o: { x: number; z: number }) => Math.max(0, Math.hypot(p.x - o.x, p.z - o.z) - 1.6);
+      if (sim.atForge(p) && place(F) < td) { prompts.unshift(['interact', 'Bruk smia']); if (input.hit('interact')) { smithy(); return null; } }
+      else if (sim.atPortal(p) && place(O) < td) { const full = sim.parts.length >= PARTS_NEEDED; prompts.unshift(['interact', full ? 'Gå inn i portalen' : `Portalen mangler deler (${sim.parts.length} av ${PARTS_NEEDED}). Se reisekartet`]); if (input.hit('interact')) { atlas(play, full ? 'Portalen er åpen, og Himmeløya venter.' : 'Portalen åpner når du har funnet åtte deler. De ligger gjemt på brettene og lyser opp mot himmelen.'); return null; } }
+      else if (item) go(`${p.held ? 'Bytt til' : 'Plukk opp'} ${B.WEAPONS[item.gun.type].name.toLowerCase()}`, 'pickup', item.id);
       else if (t?.type === 'gate') go(t.open ? 'Lukk porten' : 'Åpne porten', 'toggle', t.id);
       else if (t?.gun) go(`${p.held ? 'Bytt til' : 'Ta'} ${name}`, 'detach', t.id);
       else if (t) go('Sett våpenet tilbake', 'attach', t.id);
       // Tårn og porter går foran murer, så man ikke bruker skrap på feil ting.
-      const u = nearest(o => o.type !== 'wall' && o.lvl < B.MAX_LEVEL) ?? nearest(o => o.lvl < B.MAX_LEVEL);
-      sign = u ?? nearest(o => B.isGun(o.type));
+      const u = nearest(o => !B.isWall(o.type) && o.lvl < B.MAX_LEVEL) ?? nearest(o => o.lvl < B.MAX_LEVEL);
+      sign = u ?? nearest(o => B.isGun(o.type) || B.isSupport(o.type));
       if (u && u.lvl < B.MAX_LEVEL) {
         if (input.hit('upgrade')) act('upgrade', { id: u.id });
       }
@@ -300,16 +335,17 @@ function marks() {
   if (!on) return;
   const x = center(cell!.x), z = center(cell!.z), why = s ? '' : sim.whyNot(build!, cell!.x, cell!.z);
   g.position.set(x, 0.86, z); view.mark.position.set(x, 0, z); view.ghostMat.emissiveColor = Color3.FromHexString(why ? '#e0573d' : '#7fe08a');
-  const type = s ? s.type : build!; if (B.isGun(type)) { const r = s ? sim.range(s) : B.STRUCTS[type].range! * (sim.has(me(), 'trange') ? 1.15 : 1); view.ring.setEnabled(true); view.ring.position.set(x, 0.12, z); view.ring.scaling.set(r, 1, r); }
+  const type = s ? s.type : build!; g.scaling.y = B.isTrap(type) ? 0.2 : 1; if (B.isTrap(type)) g.position.y = 0.2; if (B.STRUCTS[type].range && type !== 'fence') { const r = B.isGun(type) ? sim.range(s ?? { type, lvl: 1 } as Struct) : B.STRUCTS[type].range!; view.ring.setEnabled(true); view.ring.position.set(x, 0.12, z); view.ring.scaling.set(r, 1, r); }
 }
 function events() {
   for (const e of sim.drain()) {
     view.event(e, ME);
-    if (e.t === 'wave') { const l = [...new Set(B.WAVES[e.n - 1].map(g => B.LANE_NAMES[g.lane]))]; hud.message(`Bølge ${e.n}`, `De kommer fra ${l.length > 1 ? l.slice(0, -1).join(', ') + ' og ' + l.at(-1) : l[0]}`); }
+    if (e.t === 'wave') { const l = [...new Set(sim.waves[e.n - 1].map(g => sim.grid.names[g.lane]))]; hud.message(`Bølge ${e.n}`, `De kommer fra ${l.length > 1 ? l.slice(0, -1).join(', ') + ' og ' + l.at(-1) : l[0]}`); }
     if (e.t === 'cleared' && settings.next) countdown = 10;
     if ((e.t === 'detach' || e.t === 'pickup') && e.pid === ME) hud.toast(`Du holder nå: ${sim.weapon(me()).name}`, true);
     if (e.t === 'upgraded') { const s = sim.structs.get(e.id); if (s) hud.toast(`${B.STRUCTS[s.type].name} er nå nivå ${s.lvl}${s.lvl === 5 && B.isGun(s.type) ? ' og skyter flere skudd om gangen' : ''}`, true); }
-    if (e.t === 'cleared') { hud.message('Bølgen er slått', `+${e.bonus} skrap og ${e.tp} teknologipoeng`, 4); save(); }
+    if (e.t === 'cleared') { hud.message('Bølgen er slått', `+${e.bonus} skrap${e.tp ? ` og ${e.tp} teknologipoeng` : ''}${e.opened >= 0 ? `. ${STAGES[e.opened].name} er åpnet, trykk M for reisekartet` : ''}`, e.opened >= 0 ? 7 : 4); save(); }
+    if (e.t === 'part') { hud.message(e.n >= PARTS_NEEDED ? 'Portalen er hel' : `Portaldel ${e.n} av ${PARTS_NEEDED}`, e.n >= PARTS_NEEDED ? 'Gå til portalen for å komme til Himmeløya' : 'Du fikk også 25 bein', 5); save(); dirtySave = true; }
     if (e.t === 'level' && e.pid === ME) hud.toast(`Nivå ${e.level}! Trykk ${input.label('perk')} for ferdighet og teknologi`, true);
     if (e.t === 'phit' && e.pid === ME) hud.hit();
     if (e.t === 'pdead' && e.pid === ME) input.end();
@@ -349,4 +385,4 @@ view.load(f => hud.loading(f)).then(async () => {
   engine.runRenderLoop(() => { pace(engine.getDeltaTime()); frame(Math.min(engine.getDeltaTime() / 1000, 0.1)); scene.render(); });
 }).catch(e => { console.error(e); document.getElementById('load')!.textContent = 'Spillet kunne ikke lastes. Prøv å oppdatere siden, eller bruk en nyere nettleser.'; });
 
-if (DEV) Object.assign(window, { game: { get sim() { return sim; }, view, input, engine, scene, camera, begin, fresh, emptyInput, settings, applyQuality, look: (y: number, p: number) => { yaw = buildYaw = y; pitch = p; }, setBuild, setTwist, tree, get state() { return state; } } });
+if (DEV) Object.assign(window, { game: { get sim() { return sim; }, view, input, engine, scene, camera, begin, fresh, emptyInput, settings, applyQuality, look: (y: number, p: number) => { yaw = buildYaw = y; pitch = p; }, setBuild, setTwist, tree, smithy, atlas, act, get state() { return state; } } });

@@ -1,9 +1,9 @@
 /** Samler mus, tastatur og controller til ett sett handlinger, og husker hva som ble brukt sist. */
-export type Action = 'fire' | 'aim' | 'jump' | 'sprint' | 'reload' | 'interact' | 'repair' | 'drop' | 'build' | 'start' | 'perk' | 'pause' | 'help' | 'swap' | 'speed' | 'auto'
+export type Action = 'fire' | 'aim' | 'jump' | 'sprint' | 'reload' | 'interact' | 'repair' | 'drop' | 'build' | 'start' | 'perk' | 'pause' | 'help' | 'swap' | 'speed' | 'auto' | 'map'
   | 'place' | 'cancel' | 'upgrade' | 'sell' | 'next' | 'prev' | 'up' | 'down' | 'left' | 'right' | 'ok';
 const KEYS: Record<string, Action[]> = {
   Space: ['jump'], ShiftLeft: ['sprint'], ShiftRight: ['sprint'], KeyR: ['reload'], KeyE: ['interact'], KeyF: ['repair'], KeyQ: ['drop'],
-  KeyB: ['build'], KeyG: ['start'], KeyT: ['perk'], KeyH: ['help'], Escape: ['pause'], KeyU: ['upgrade'], KeyX: ['sell'], KeyV: ['speed'], KeyN: ['auto'],
+  KeyB: ['build'], KeyG: ['start'], KeyT: ['perk'], KeyH: ['help'], Escape: ['pause'], KeyU: ['upgrade'], KeyX: ['sell'], KeyV: ['speed'], KeyN: ['auto'], KeyM: ['map'],
   ArrowUp: ['up'], ArrowDown: ['down'], ArrowLeft: ['left'], ArrowRight: ['right'], Enter: ['ok'],
 };
 const MOUSE: Record<number, Action[]> = { 0: ['fire', 'place'], 2: ['aim'] };
@@ -13,7 +13,7 @@ const PAD: Record<number, Action[]> = {
   8: ['help'], 9: ['pause'], 10: ['sprint'], 11: ['speed'], 12: ['start', 'up'], 13: ['sell', 'down', 'swap'], 14: ['perk', 'left'], 15: ['upgrade', 'right'],
 };
 const LABEL: Record<'kb' | 'pad', Partial<Record<Action, string>>> = {
-  kb: { interact: 'E', repair: 'F', drop: 'Q', build: 'B', start: 'G', perk: 'T', upgrade: 'U', sell: 'X', reload: 'R', place: 'Venstreklikk', cancel: 'B', help: 'H', speed: 'V', auto: 'N' },
+  kb: { interact: 'E', repair: 'F', drop: 'Q', build: 'B', start: 'G', perk: 'T', upgrade: 'U', sell: 'X', reload: 'R', place: 'Venstreklikk', cancel: 'B', help: 'H', speed: 'V', auto: 'N', map: 'M' },
   pad: { interact: 'X', repair: 'LB', drop: 'B', build: 'Y', start: '▲', perk: '◀', upgrade: '▶', sell: '▼', reload: 'RB', place: 'A', cancel: 'B', help: 'View', speed: 'R3' },
 };
 

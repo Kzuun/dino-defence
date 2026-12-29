@@ -1,17 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as B from '../src/core/balance.ts';
-import { center, coreDistance, idx, isCore, LANES, toCell } from '../src/core/grid.ts';
+import { center, coreDistance, idx, isCore, toCell } from '../src/core/grid.ts';
 import { GUNS, TECH, type GunId } from '../src/core/arsenal.ts';
 import { Sim } from '../src/core/sim.ts';
+import { BONUS, PARTS, STAGES } from '../src/core/stages.ts';
 
 const make = () => { const s = new Sim(1); s.addPlayer(1); s.scrap = 5000; s.tick(1 / 60); s.drain(); return s; };
 const run = (s: Sim, sec: number) => { for (let i = 0; i < sec * 60; i++) s.tick(1 / 60); };
 const stand = (s: Sim, x: number, z: number) => { const p = s.players.get(1)!; p.x = center(x) + 1.7; p.z = center(z); return p; };
 
-test('alle tre retninger har vei til kjernen', () => {
-  const s = make();
-  for (const l of LANES) {
+for (const st of STAGES) test(`${st.name}: alle retninger har vei til kjernen, smia og portaldelene kan nås`, () => {
+  const s = new Sim(1, 'normal', st.id); s.addPlayer(1); s.tick(1 / 60);
+  const reach = (x: number, z: number) => [-1, 0, 1].some(a => [-1, 0, 1].some(b => s.grid.next[idx(toCell(x) + a, toCell(z) + b)] >= 0));
+  assert.ok(reach(s.grid.forge.x, s.grid.forge.z + 2) && reach(s.grid.portal.x, s.grid.portal.z + 2)); assert.equal(s.grid.parts.length, PARTS); assert.ok(s.grid.parts.every(q => reach(q.x, q.z))); assert.equal(s.waves.length, st.id === BONUS ? 10 : 25);
+  assert.ok(s.waves.flat().every(g => g.n > 0 && g.lane < st.lanes.length));
+  for (const l of s.grid.lanes) {
     let c = idx(Math.round(l[0].x) - (l[0].x > 0 ? 1 : 0), Math.round(l[0].z)), n = 0;
     while (s.grid.next[c] >= 0 && n++ < 200) c = s.grid.next[c];
     assert.ok(n > 15 && n < 100, 'steg: ' + n);
@@ -142,9 +146,10 @@ test('teknologitreet: krav, kostnad, våpenplass og bytte', () => {
   assert.equal(s.request(1, 'slot', { slot: 1 }), ''); assert.equal(s.gunId(p), 'smg'); assert.equal(s.clip(p), 40); assert.equal(s.request(1, 'slot', { slot: 2 }), 'Tom våpenplass');
   s.request(1, 'equip', { gun: 'smg', slot: 0 }); assert.deepEqual(p.slots, ['smg', 'rifle', null]);
 });
-test('hele treet kan låses opp, og alle 20 våpen skyter og gjør skade', () => {
-  const s = make(), p = P(s); p.level = 30; p.tp = 999; for (const t of TECH) assert.equal(s.request(1, 'tech', { id: t.id }), '', t.id);
-  assert.equal(Object.keys(GUNS).length, 20); assert.equal(s.coreMax(), 1500);
+const buyAll = (s: Sim) => { const todo = TECH.filter(t => !['start', 'rifle', 'sun'].includes(t.id)); for (let k = 0; k < 40; k++) for (const t of todo) if (s.rank(P(s), t.id) < t.max && !s.techWhy(P(s), t.id)) assert.equal(s.request(1, 'tech', { id: t.id }), ''); for (const t of todo) assert.equal(s.rank(P(s), t.id), t.max, t.id); };
+test('hele treet kan låses opp, og alle 21 våpen skyter og gjør skade', () => {
+  const s = make(), p = P(s); p.level = 30; p.tp = 999; buyAll(s);
+  assert.equal(Object.keys(GUNS).length, 21); assert.equal(s.coreMax(), Math.round(1600 * 1.9)); p.tech.sun = 1;
   for (const id of Object.keys(GUNS) as GunId[]) {
     s.enemies.clear(); s.shells.clear(); s.request(1, 'equip', { gun: id, slot: 0 }); s.request(1, 'slot', { slot: 0 }); p.x = 0; p.z = 6; p.hp = 1e9;
     const e = s.spawn('trex', 0); Object.assign(e, { x: 0, z: 16, yaw: Math.PI, hp: 1e6, max: 1e6, cd: 99 }); const o = s.spawn('trex', 0); Object.assign(o, { x: 3.5, z: 17, yaw: Math.PI, hp: 1e6, max: 1e6, cd: 99 });
@@ -164,7 +169,7 @@ test('tårn går til nivå 5 og skyter da på flere samtidig', () => {
   for (let i = 2; i <= 5; i++) { assert.equal(s.volley(t), 1); assert.equal(s.request(1, 'upgrade', { id: t.id }), ''); assert.equal(t.lvl, i); }
   assert.equal(s.request(1, 'upgrade', { id: t.id }), 'Høyeste nivå'); assert.equal(s.volley(t), 3);
   const es = [0, 1, 2].map(i => { const e = s.spawn('trike', 0); Object.assign(e, { x: center(5) + 8 + i * 3, z: center(5), hp: 1e5, max: 1e5 }); return e; }); P(s).x = -30;
-  run(s, 1.5); assert.ok(es.every(e => e.hp < 1e5)); P(s).tech.push('tvolley'); assert.equal(s.volley(t), 5);
+  run(s, 1.5); assert.ok(es.every(e => e.hp < 1e5)); P(s).tech.tvolley = 1; assert.equal(s.volley(t), 5);
 });
 test('porten slipper fiender inn når den er åpen, og kan ikke lukkes når noen står i den', () => {
   const s = make(), p = P(s); s.request(1, 'place', { type: 'gate', x: 5, z: 5 }); const g = [...s.structs.values()][0]; stand(s, 5, 5); p.x += 1.5;
@@ -178,11 +183,11 @@ test('murer blir rette flater, også i doble rader', () => {
   const s = make(); const put = (x: number, z: number) => s.request(1, 'place', { type: 'wall', x, z });
   for (let x = 2; x <= 7; x++) { put(x, 5); put(x, 6); }
   for (let x = 2; x <= 7; x++) for (const z of [5, 6]) assert.equal(s.links({ x, z }), 0b11, `${x},${z}`);
-  for (let z = -8; z <= -4; z++) put(-6, z); put(-5, -4); assert.equal(s.links({ x: -6, z: -6 }), 0b1100); assert.equal(s.links({ x: -6, z: -4 }), 0b1001);
+  for (let z = -8; z <= -4; z++) put(-9, z); put(-8, -4); assert.equal(s.links({ x: -9, z: -6 }), 0b1100); assert.equal(s.links({ x: -9, z: -4 }), 0b1001);
 });
 test('lagring fra versjon 0.1 kan åpnes', () => {
   const t = Sim.load({ v: 1, wave: 3, scrap: 90, coreHp: 800, structs: [{ type: 'gate', x: 5, z: 5, hp: 200, lvl: 1, owner: 1 }], players: [{ id: 1, xp: 5, level: 4, points: 0, choices: [], perks: { dmg: 1, tdmg: 2 }, kills: 9 }] } as any), p = P(t);
-  assert.deepEqual(p.perks, { dmg: 1 }); assert.equal(p.points, 2); assert.equal(p.choices.length, 3); assert.equal(p.tp, 9); assert.deepEqual(Sim.load(JSON.parse(JSON.stringify(t.save()))).save(), t.save());
+  assert.deepEqual(p.perks, { dmg: 1 }); assert.equal(p.points, 2); assert.equal(p.choices.length, 3); assert.equal(p.tp, 12); assert.deepEqual(Sim.load(JSON.parse(JSON.stringify(t.save()))).save(), t.save());
 });
 test('flygeøgler flyr over murer, og kanoner treffer dem ikke', () => {
   const s = make(); for (let x = -8; x <= 7; x++) for (let z = -8; z <= 7; z++) if (x === -8 || x === 7 || z === -8 || z === 7) s.request(1, 'place', { type: 'wall', x, z });
@@ -217,3 +222,36 @@ test('man kan løpe med alle våpen, litt saktere med tårnvåpen', () => {
   p.slots[1] = 'smg'; s.request(1, 'slot', { slot: 1 }); assert.equal(s.speed(p), run); s.request(1, 'detach', { id: t.id }); assert.ok(s.speed(p) > walk && s.speed(p) < run); p.input.sprint = false; assert.ok(s.speed(p) < walk);
 });
 test('hver av de første bølgene har minst tre slags fiender', () => { for (const w of B.WAVES.slice(0, 9)) assert.ok(new Set(w.map(g => g.type)).size >= 3); });
+
+test('nodene i treet henger sammen og har plass til navnene', () => {
+  const ids = new Set(TECH.map(t => t.id)); for (const t of TECH) for (const n of t.needs) assert.ok(ids.has(n), n);
+  for (const a of TECH) for (const b of TECH) if (a !== b) assert.ok(Math.abs(a.x - b.x) >= 0.75 || Math.abs(a.y - b.y) >= 0.85, `${a.id} og ${b.id}`);
+});
+test('nye bygg må låses opp, og feller, gjerder og støtte virker', () => {
+  const s = make(), p = P(s); assert.equal(s.request(1, 'place', { type: 'spikes', x: 5, z: 5 }), 'Må låses opp i teknologitreet'); p.level = 30; p.tp = 999; buyAll(s); p.x = p.z = 50; s.scrap = 1e5;
+  const foe = (x: number, z: number) => { const e = s.spawn('trike', 0); Object.assign(e, { x: center(x), z: center(z), hp: 1e5, max: 1e5 }); return e; };
+  for (const [t, x] of [['spikes', 4], ['mine', 7], ['tar', 10], ['fence', -5]] as const) { assert.equal(s.request(1, 'place', { type: t, x, z: 5 }), '', t); const e = foe(x, t === 'fence' ? 6 : 5); s.drain(); run(s, 0.55); const ev = s.drain().map(v => v.t);
+    if (t === 'tar') { assert.ok(e.slow > 0); e.x = center(x); e.z = center(5); e.burn = 1; run(s, 0.1); assert.ok(s.drain().some(v => v.t === 'lit')); } else { assert.ok(e.hp < 1e5, t); assert.ok(ev.includes(t === 'mine' ? 'boom' : t === 'fence' ? 'zap' : 'spike')); } s.enemies.clear(); }
+  assert.ok(s.structAt(7, 5)!.open, 'minen er brukt'); s.request(1, 'place', { type: 'scrapper', x: -8, z: 5 }); s.scrap = 0; s.request(1, 'start'); s.queue = []; run(s, 0.1); assert.ok(s.scrap > 22 + B.waveBonus(1) * 0.8); assert.ok(!s.structAt(7, 5)!.open, 'minen er klar igjen');
+  s.scrap = 1e5; for (const [x, z] of [[-9, 5], [-10, 5]]) assert.equal(s.request(1, 'place', { type: 'scrapper', x, z }), ''); assert.equal(s.request(1, 'place', { type: 'scrapper', x: -11, z: 5 }), 'Du kan bare ha 3');
+  s.request(1, 'place', { type: 'mg', x: 4, z: -8 }); const g = s.structAt(4, -8)!, was = s.towerDamage(g); s.request(1, 'place', { type: 'banner', x: 6, z: -8 }); s.request(1, 'place', { type: 'med', x: 5, z: -10 }); s.tick(1 / 60); assert.ok(s.towerDamage(g) > was); g.hp = 50; run(s, 2); assert.ok(g.hp > 52);
+});
+test('smia: krever nærhet og bein, og gjør våpen og utstyr bedre', () => {
+  const s = make(), p = P(s), f = (a: object) => s.request(1, 'forge', a); assert.equal(f({ gun: 'rifle', mod: 'dmg' }), 'Gå bort til smia'); p.x = s.grid.forge.x; p.z = s.grid.forge.z + 2.5; assert.match(f({ gun: 'rifle', mod: 'dmg' }), /Mangler/); p.bones = 9999;
+  const dmg = s.gunDamage(p), clip = s.clipMax(p); assert.match(f({ gun: 'rifle', mod: 'special' }), /Krever Skade/); for (let i = 0; i < 5; i++) assert.equal(f({ gun: 'rifle', mod: 'dmg' }), ''); assert.equal(f({ gun: 'rifle', mod: 'dmg' }), 'Ferdig smidd'); assert.equal(f({ gun: 'rifle', mod: 'clip' }), ''); assert.equal(f({ gun: 'rifle', mod: 'special' }), '');
+  assert.ok(s.gunDamage(p) > dmg * 1.4 && s.clipMax(p) > clip && s.clip(p) === s.clipMax(p) && s.weapon(p).pierce === 2); assert.notEqual(f({ gun: 'smg', mod: 'dmg' }), ''); assert.equal(f({ gear: 'belt' }), ''); assert.equal(p.slots.length, 4); const v = s.speed(p); f({ gear: 'boots' }); assert.ok(s.speed(p) > v);
+  const t = Sim.load(JSON.parse(JSON.stringify(s.save()))); assert.deepEqual(t.save(), s.save()); assert.equal(P(t).forge.rifle!.dmg, 5);
+});
+test('nullstilling gir alle poeng tilbake', () => {
+  const s = make(), p = P(s); p.level = 30; p.tp = 500; s.request(1, 'place', { type: 'wall', x: 5, z: 5 }); buyAll(s); assert.ok(p.tp < 500); assert.equal(s.request(1, 'respec'), ''); assert.equal(p.tp, 500); assert.deepEqual(p.tech, {}); assert.deepEqual(p.slots, ['rifle', null, null]); assert.ok(Math.abs(s.structAt(5, 5)!.hp - B.STRUCTS.wall.hp) < 1e-6); assert.ok(s.coreHp <= s.coreMax());
+});
+test('brettene åpner etter bølge 10, basene blir stående, og portalen krever åtte deler', () => {
+  let s = make(); P(s).level = 9; P(s).tech.smg = 1; P(s).bones = 40; s.request(1, 'place', { type: 'wall', x: 5, z: 5 }); assert.ok(s.open(0) && !s.open(1)); s.wave = 9; s.best[0] = 9; s.request(1, 'start'); s.queue = []; s.drain(); run(s, 0.1); assert.equal(s.drain().find(e => e.t === 'cleared')!.opened, 1); assert.ok(s.open(1));
+  const t = s.travel(1); assert.equal(t.stage, 1); assert.equal(t.wave, 0); assert.equal(t.structs.size, 0); assert.ok(P(t).tech.smg && P(t).level === 9 && P(t).bones === 40); const back = Sim.load(JSON.parse(JSON.stringify(t.save()))).travel(0); assert.equal(back.wave, 10); assert.equal(back.structs.size, 1); assert.equal(back.travel(0, true).structs.size, 0);
+  s = back; assert.ok(!s.open(BONUS)); for (let i = 0; i < 4; i++) { const q = new Sim(1, 'normal', i); q.addPlayer(1); q.parts = [...s.parts]; for (const o of q.grid.parts) { P(q).x = o.x; P(q).z = o.z; q.tick(1 / 60); } assert.equal(q.parts.length, i * 2 + 2); s = q; } assert.ok(s.open(BONUS));
+  const b = s.travel(BONUS); b.wave = 9; b.request(1, 'start'); b.queue = []; run(b, 0.1); assert.equal(b.phase, 'won'); assert.ok(b.owns(P(b), 'sun'));
+});
+test('lagring fra versjon 0.4: våpnene beholdes, resten av poengene kommer tilbake', () => {
+  const g = new Sim(1).grid.forge, t = Sim.load({ v: 2, diff: 'lett', wave: 12, scrap: 90, coreHp: 800, structs: [{ type: 'mg', x: 5, z: 5, hp: 200, lvl: 3, owner: 1, open: false }, { type: 'wall', x: toCell(g.x), z: toCell(g.z), hp: 200, lvl: 1, owner: 1, open: false }], players: [{ id: 1, xp: 5, level: 9, points: 0, choices: [], perks: {}, kills: 9, tech: ['smg', 'tdmg', 'fort', 'core'], tp: 3, slots: ['rifle', 'smg', null], slot: 1 }] }), p = P(t);
+  assert.deepEqual(p.tech, { smg: 1 }); assert.equal(p.tp, 3 + 12 + 4); assert.deepEqual(p.slots, ['rifle', 'smg', null]); assert.ok(p.bones > 50); assert.equal(t.structs.size, 1); assert.equal(t.scrap, 105); assert.equal(t.best[0], 12); assert.ok(t.open(1));
+});

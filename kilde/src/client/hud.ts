@@ -1,7 +1,11 @@
 /** Alt av tekst og menyer over 3D-bildet. */
 import * as B from '../core/balance.ts';
-import { GUNS, gunDef, LINES, SLOTS, TECH, techById, titleFor, type GunId, type Tech } from '../core/arsenal.ts';
-import { cellX, cellZ, center, LANES } from '../core/grid.ts';
+import { gunDef, TECH, titleFor } from '../core/arsenal.ts';
+import { cellX, cellZ, center } from '../core/grid.ts';
+import { BONUS, PARTS_NEEDED } from '../core/stages.ts';
+import { buildPic, icon } from './icons.ts';
+import type { Open } from './panels.ts';
+import { THEMES } from './themes.ts';
 import type { Player, Sim, Struct } from '../core/sim.ts';
 import type { Action, Input } from './input.ts';
 
@@ -9,16 +13,12 @@ const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
 export interface MenuButton { text: string; html?: boolean; main?: boolean; run: () => void }
 const PLURAL: Record<B.EnemyType, string> = { raptor: 'raptorer', raider: 'inntrengere', trike: 'triceratopser', trex: 'T-rexer', ptero: 'flygeøgler', digger: 'gravere', stego: 'stegosauruser', apato: 'langhalser' };
-const firstWave = (t: B.EnemyType) => B.WAVES.findIndex(w => w.some(g => g.type === t));
-
-/** Trygge valg for den som er usikker, i rekkefølge. */
-const TIPS = ['smg', 'tdmg', 'fort', 'assault', 'trange', 'core', 'mag', 'reload', 'lmg', 'tcheap', 'salvage', 'autorep', 'grenade', 'laser', 'thorns', 'minigun', 'tvolley', 'medic', 'rocket', 'sniper', 'tesla', 'plasma', 'railgun'];
 
 export class Hud {
   private cache = new Map<string, string>();
   private msgT = 0; private toastT = 0; private hurt = 0; private mapT = 0;
   private nums: { el: HTMLElement; t: number; x: number; y: number; z: number }[] = [];
-  private mapBase: HTMLCanvasElement | null = null;
+  private mapBase: HTMLCanvasElement | null = null; private mapOf = -1;
   menuOpen = true;
   private sel = 0;
   /** Lukker menyen med samme knapp som åpnet den. */
@@ -41,11 +41,11 @@ export class Hud {
     }
     if (on) {
       const rows = build ? (kb
-        ? [['1–5', 'Velg hva du bygger'], ['Venstreklikk', 'Sett ned'], ['Høyreklikk', 'Hold og dra for å snu'], ['U', 'Oppgrader det du peker på'], ['X', 'Selg det du peker på'], ['B', 'Avslutt bygging']]
+        ? [['1–9', 'Velg det du vil bygge'], ['Hjulet', 'Bla gjennom alt'], ['Venstreklikk', 'Sett ned'], ['Høyreklikk', 'Hold og dra for å snu'], ['U', 'Oppgrader det du peker på'], ['X', 'Selg det du peker på'], ['B', 'Avslutt bygging']]
         : [['LB RB', 'Velg hva du bygger'], ['A', 'Sett ned'], ['▶', 'Oppgrader det du sikter på'], ['▼', 'Selg det du sikter på'], ['Y', 'Avslutt bygging']])
         : (kb
-          ? [['B', 'Bygg murer, porter og tårn'], ['WASD', 'Gå'], ['Shift', 'Løp'], ['Venstreklikk', 'Skyt'], ['Høyreklikk', 'Sikt'], ['R', 'Lad om'], ['1–3', 'Bytt våpen'], ['E', 'Ta tårnvåpen, åpne port'], ['U', 'Oppgrader det du står ved'], ['F', 'Hold for å reparere'], ['T', 'Teknologi og våpen'], ['V', 'Fart 1x til 3x'], ['N', 'Auto neste bølge'], ['Esc', 'Pause']]
-          : [['Y', 'Bygg murer, porter og tårn'], ['RT', 'Skyt'], ['LT', 'Sikt'], ['RB', 'Lad om'], ['▼', 'Bytt våpen'], ['X', 'Ta tårnvåpen, åpne port'], ['▶', 'Oppgrader det du står ved'], ['LB', 'Hold for å reparere'], ['◀', 'Teknologi og våpen'], ['R3', 'Fart 1x til 3x'], ['Meny', 'Pause']]);
+          ? [['B', 'Bygg murer, porter og tårn'], ['WASD', 'Gå'], ['Shift', 'Løp'], ['Venstreklikk', 'Skyt'], ['Høyreklikk', 'Sikt'], ['R', 'Lad om'], ['1–3', 'Bytt våpen'], ['E', 'Ta tårnvåpen, port, smie'], ['U', 'Oppgrader det du står ved'], ['F', 'Hold for å reparere'], ['T', 'Teknologitreet'], ['M', 'Reisekart'], ['V', 'Fart 1x til 3x'], ['N', 'Auto neste bølge'], ['Esc', 'Pause']]
+          : [['Y', 'Bygg murer, porter og tårn'], ['RT', 'Skyt'], ['LT', 'Sikt'], ['RB', 'Lad om'], ['▼', 'Bytt våpen'], ['X', 'Ta tårnvåpen, port, smie'], ['▶', 'Oppgrader det du står ved'], ['LB', 'Hold for å reparere'], ['◀', 'Teknologitreet'], ['R3', 'Fart 1x til 3x'], ['Meny', 'Pause']]);
       h += `<h4>${build ? 'Taster i byggemodus' : 'Taster'}</h4>` + rows.map(row).join('');
     }
     h += `<div class="off">${this.key('help')}${on ? 'Skjul tastene' : 'Vis tastene'}</div>`;
@@ -65,28 +65,30 @@ export class Hud {
     if ((this.msgT -= dt) < 0) $('msg').style.opacity = '0';
     if ((this.toastT -= dt) < 0) $('toast').style.opacity = '0';
     this.hurt = Math.max(0, this.hurt - dt * 2); $('hurt').style.opacity = String(Math.max(this.hurt, p.hp < 35 && !p.dead ? 0.35 : 0));
-    this.set('scrap', `<span>${Math.floor(sim.scrap)}</span><small>skrap</small>`);
-    const total = B.WAVES.length, left = sim.queue.length + sim.enemies.size;
+    this.set('scrap', `<span>${Math.floor(sim.scrap)}</span><small>skrap</small><em>${icon('bone')}${Math.floor(p.bones)}</em>`);
+    const total = sim.waves.length, firstWave = (t: B.EnemyType) => (sim.stage ? -1 : sim.waves.findIndex(w => w.some(g => g.type === t))), way = (l: number) => sim.grid.names[l], left = sim.queue.length + sim.enemies.size;
     this.set('wave', sim.phase === 'wave' ? `Bølge ${sim.wave + 1} av ${total}` : `Byggetid`);
     this.set('corehp', `Kjerne ${Math.ceil(sim.coreHp)}`); this.width('core', sim.coreHp / sim.coreMax());
-    this.set('status', sim.phase === 'wave' ? `${left} ${left === 1 ? 'fiende' : 'fiender'} igjen` : `${sim.wave} av ${total} bølger klart`);
-    const next = sim.phase === 'build' ? `<h4>Neste: bølge ${sim.wave + 1}</h4>` + sim.nextWave().map(g => `<div>${g.n} ${g.n === 1 ? B.ENEMIES[g.type].name : PLURAL[g.type]} fra ${B.LANE_NAMES[g.lane]}</div>`).join('') + [...new Set(sim.nextWave().map(g => g.type))].filter(t => B.ENEMIES[t].hint && firstWave(t) === sim.wave).map(t => `<div class="new"><b>Ny: ${B.ENEMIES[t].name}</b> ${B.ENEMIES[t].hint}</div>`).join('') + `<div class="go">${ui.countdown >= 0 ? `<b>Starter om ${Math.ceil(ui.countdown)}</b>${ui.build ? ' (venter mens du bygger)' : ''}<br>${this.key('start')}Start nå` : `${this.key('start')}Start bølgen`}</div>` : '';
+    this.set('status', sim.phase === 'wave' ? `${left} ${left === 1 ? 'fiende' : 'fiender'} igjen` : `${sim.info.name} · ${sim.wave} av ${total} bølger klart`);
+    const next = sim.phase === 'build' ? `<h4>Neste: bølge ${sim.wave + 1}</h4>` + sim.nextWave().map(g => `<div>${g.n} ${g.n === 1 ? B.ENEMIES[g.type].name : PLURAL[g.type]} fra ${way(g.lane)}</div>`).join('') + [...new Set(sim.nextWave().map(g => g.type))].filter(t => B.ENEMIES[t].hint && firstWave(t) === sim.wave).map(t => `<div class="new"><b>Ny: ${B.ENEMIES[t].name}</b> ${B.ENEMIES[t].hint}</div>`).join('') + `<div class="go">${ui.countdown >= 0 ? `<b>Starter om ${Math.ceil(ui.countdown)}</b>${ui.build ? ' (venter mens du bygger)' : ''}<br>${this.key('start')}Start nå` : `${this.key('start')}Start bølgen`}</div>` : '';
     this.set('next', next); $('next').classList.toggle('hide', !next);
     this.set('pace', `<span>${this.key('speed')}Fart ${[1, 2, 3].map(n => `<b class="${n === ui.rate ? 'on' : ''}">${n}x</b>`).join('')}</span><span>${this.input.device === 'kb' ? this.key('auto') : ''}Auto neste bølge <b class="${ui.next ? 'on' : ''}">${ui.next ? 'På' : 'Av'}</b></span>`);
     this.sign(sim, ui.build ? null : ui.sign, project); this.compass(sim, p, ui.yaw);
     const max = sim.maxHp(p);
     this.set('hpn', `${Math.ceil(p.hp)} / ${max}`); this.width('hp', p.hp / max); this.width('xp', p.xp / B.xpNeeded(p.level));
     const canBuy = p.tp > 0 && TECH.some(t => !sim.techWhy(p, t.id));
-    this.set('lvl', p.points ? `${this.key('perk')}Velg ferdighet (${p.points})` : canBuy ? `${this.key('perk')}Bruk teknologipoeng (${p.tp})` : `Nivå ${p.level} · ${titleFor(p.level)}`);
+    this.set('lvl', p.points ? `${this.key('perk')}Velg ferdighet (${p.points})` : canBuy ? `${this.key('perk')}Teknologipoeng å bruke (${p.tp})` : `Nivå ${p.level} · ${titleFor(p.level)}`);
     const h = p.held, w = sim.weapon(p), clip = sim.clip(p), many = p.slots.filter(Boolean).length > 1;
     this.stats(sim, p); this.set('gunmain', h ? `<b>${h.ammo}</b><span>${w.name}, nivå ${h.lvl}</span><div class="slots">${p.slots.map((g, i) => g ? `<em>${i + 1} ${gunDef(g).name}</em>` : '').join('')}</div>` : `<b>${p.reload > 0 ? '…' : clip}</b><span>${p.reload > 0 ? 'Lader' : w.name}</span>${many ? `<div class="slots">${p.slots.map((g, i) => g ? `<em class="${i === p.slot ? 'on' : ''}">${i + 1} ${gunDef(g).name}</em>` : '').join('')}</div>` : ''}`);
     $('gun').classList.toggle('low', h ? h.ammo < h.max * 0.15 : clip <= sim.clipMax(p) * 0.2 && p.reload <= 0);
+    const re = !h && p.reload > 0 ? 1 - p.reload / w.reload! : 0; $('reload').classList.toggle('hide', !re || !!ui.build); if (re) $('reload').style.setProperty('--f', (re * 100).toFixed(1) + '%');
     this.set('prompt', ui.prompts.map(([a, t]) => `<div>${this.key(a)}${esc(t)}</div>`).join(''));
     $('cross').classList.toggle('hide', !!ui.build || p.dead > 0); $('cross').classList.toggle('on', ui.onEnemy);
     const cur = $('cursor'); cur.classList.toggle('hide', !ui.cursor); if (ui.cursor) cur.style.transform = `translate(${ui.cursor.x}px,${ui.cursor.y}px)`;
-    $('build').classList.toggle('hide', !ui.build); $('buildtip').classList.toggle('hide', !ui.build); $('gun').classList.toggle('hide', !!ui.build);
+    $('build').classList.toggle('hide', !ui.build); $('buildtip').classList.toggle('hide', !ui.build || !ui.tip); $('buildinfo').classList.toggle('hide', !ui.build); $('gun').classList.toggle('hide', !!ui.build);
     if (ui.build) {
-      this.set('build', B.BUILD_ORDER.map((t, i) => `<div class="slot ${t === ui.build ? 'on' : ''} ${sim.scrap < B.STRUCTS[t].cost ? 'poor' : ''}"><b>${this.input.device === 'kb' ? i + 1 + ' ' : ''}${B.STRUCTS[t].name}</b><span class="c">${B.STRUCTS[t].cost}</span><small>${B.STRUCTS[t].info}</small></div>`).join(''));
+      const have = B.BUILD_ORDER.filter(t => sim.unlocked(t)); this.set('build', have.map((t, i) => `<div class="slot ${t === ui.build ? 'on' : ''} ${sim.scrap < B.STRUCTS[t].cost ? 'poor' : ''}" data-build="${t}">${this.input.device === 'kb' && i < 9 ? `<u>${i + 1}</u>` : ''}<img src="${buildPic(t)}" alt=""><b>${B.STRUCTS[t].name}</b><span class="c">${B.STRUCTS[t].cost}</span></div>`).join('') + (have.length < B.BUILD_ORDER.length ? `<div class="slot more">${B.BUILD_ORDER.length - have.length} til i teknologitreet</div>` : ''));
+      this.set('buildinfo', `<b>${B.STRUCTS[ui.build].name}</b> ${B.STRUCTS[ui.build].info}`);
       this.set('buildtip', ui.tip); $('buildtip').classList.toggle('bad', ui.bad);
     }
     this.help(sim, p, !!ui.build, ui.help);
@@ -94,6 +96,8 @@ export class Hud {
     for (const o of this.nums) { if (o.t <= 0) continue; o.t -= dt; const s = o.t > 0 ? project(o.x, o.y + (0.7 - o.t) * 1.6, o.z) : null; o.el.style.display = s ? '' : 'none'; if (s) { o.el.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-50%)`; o.el.style.opacity = String(Math.min(1, o.t * 3)); } }
     if ((this.mapT -= dt) < 0) { this.mapT = 0.08; this.map(sim, p, ui.yaw); }
   }
+  /** Hvilket bygg i linjen pekeren står over. */
+  slotAt(x: number, y: number): B.StructType | null { for (const el of $('build').querySelectorAll<HTMLElement>('[data-build]')) { const r = el.getBoundingClientRect(); if (x >= r.x && x <= r.right && y >= r.y && y <= r.bottom) return el.dataset.build as B.StructType; } return null; }
   /** Tallene for våpenet i hånden, med bonusene regnet inn. */
   private stats(sim: Sim, p: Player) {
     const w = sim.weapon(p), n = (w.pellets ?? 1), v = sim.heldVolley(p), dmg = sim.gunDamage(p), per = dmg * n * (1 + (v - 1) * B.VOLLEY_DMG), nb = (x: number) => x.toLocaleString('nb', { maximumFractionDigits: x < 20 ? 1 : 0 });
@@ -111,7 +115,7 @@ export class Hud {
   }
   /** Kompass: himmelretninger, kjernen, fiendene og hvor neste bølge kommer fra. Midten er dit du ser. */
   private compass(sim: Sim, p: Player, yaw: number) {
-    const cv = $('compass') as HTMLCanvasElement, c = cv.getContext('2d')!, W = cv.width, H = cv.height, view = Math.PI * 0.6, head = Math.atan2(Math.sin(yaw), -Math.cos(yaw));
+    const L = sim.grid.lanes, cv = $('compass') as HTMLCanvasElement, c = cv.getContext('2d')!, W = cv.width, H = cv.height, view = Math.PI * 0.6, head = Math.atan2(Math.sin(yaw), -Math.cos(yaw));
     const rel = (b: number) => { let d = (b - head) % 6.28319; if (d > Math.PI) d -= 6.28319; if (d < -Math.PI) d += 6.28319; return d; }, X = (d: number) => W / 2 + d / view * (W / 2);
     c.clearRect(0, 0, W, H); c.fillStyle = 'rgba(16,27,25,.78)'; c.beginPath(); c.roundRect(0, 0, W, 50, 14); c.fill(); c.textAlign = 'center'; c.textBaseline = 'middle';
     for (let i = 0; i < 24; i++) {
@@ -119,13 +123,17 @@ export class Hud {
       if (i % 3) { c.fillStyle = 'rgba(214,236,226,.4)'; c.fillRect(x - 1, 32, 2, 10); } else { const main = i % 6 === 0; c.fillStyle = main ? '#fff' : '#a9bdb3'; c.font = `${main ? 700 : 500} ${main ? 28 : 19}px "Segoe UI",system-ui,sans-serif`; c.fillText(['N', 'NØ', 'Ø', 'SØ', 'S', 'SV', 'V', 'NV'][i / 3], x, 26); }
     }
     c.fillStyle = '#fff'; c.beginPath(); c.moveTo(W / 2 - 8, 0); c.lineTo(W / 2 + 8, 0); c.lineTo(W / 2, 10); c.fill();
-    const edge = W / 2 - 26, mark = (d: number, col: string, text: string, size: number, diamond = false) => {
+    const taken: number[][] = []; const edge = W / 2 - 26, mark = (d: number, col: string, text: string, size: number, diamond = false) => {
       const off = Math.abs(d) > view * 0.93, x = off ? W / 2 + Math.sign(d) * edge : X(d); c.fillStyle = col; c.beginPath();
       if (off) { const s = Math.sign(d); c.moveTo(x + s * 14, 66); c.lineTo(x - s * 6, 54); c.lineTo(x - s * 6, 78); } else if (diamond) { c.moveTo(x, 53); c.lineTo(x + 10, 65); c.lineTo(x, 77); c.lineTo(x - 10, 65); } else { c.moveTo(x, 53); c.lineTo(x + size, 53 + size * 1.5); c.lineTo(x - size, 53 + size * 1.5); }
-      c.fill(); c.font = '700 26px "Segoe UI",system-ui,sans-serif'; c.lineWidth = 5; c.strokeStyle = 'rgba(10,18,17,.85)'; const tx = Math.max(75, Math.min(W - 75, x)); c.strokeText(text, tx, 95); c.fillText(text, tx, 95);
+      c.fill(); c.font = '700 26px "Segoe UI",system-ui,sans-serif'; c.lineWidth = 5; c.strokeStyle = 'rgba(10,18,17,.85)'; const w2 = c.measureText(text).width / 2 + 5, tx = Math.max(w2, Math.min(W - w2, x)); if (taken.some(t => Math.abs(t[0] - tx) < t[1] + w2)) return; taken.push([tx, w2]); c.strokeText(text, tx, 95); c.fillText(text, tx, 95);
     };
+    if (sim.phase === 'build') for (const l of new Set(sim.nextWave().map(g => g.lane))) mark(rel(Math.atan2(L[l][0].x * 2 - p.x, -(L[l][0].z * 2 - p.z))), '#f0a63c', sim.grid.names[l].replace(/^./, x => x.toUpperCase()), 11 + Math.sin(performance.now() / 250) * 2);
+    const to = (o: { x: number; z: number }) => ({ d: rel(Math.atan2(o.x - p.x, -(o.z - p.z))), m: Math.hypot(o.x - p.x, o.z - p.z) }), f = to(sim.grid.forge), g0 = to(sim.grid.portal);
+    if (sim.phase === 'build' && f.m > 7) mark(f.d, '#ffb26b', `Smie ${Math.round(f.m)} m`, 9, true);
+    if (sim.phase === 'build' && sim.parts.length >= PARTS_NEEDED && g0.m > 7) mark(g0.d, '#c9a8ff', `Portal ${Math.round(g0.m)} m`, 9, true);
+    if (sim.stage !== BONUS) sim.grid.parts.forEach((o, i) => { const q = to(o); if (q.m < 26 && !sim.parts.includes(sim.stage * 10 + i)) mark(q.d, '#c9a8ff', `Portaldel ${Math.round(q.m)} m`, 10, true); });
     const core = Math.hypot(p.x, p.z); if (core > 9 && sim.phase === 'build') mark(rel(Math.atan2(-p.x, p.z)), '#7fe3f5', `Kjerne ${Math.round(core)} m`, 10, true);
-    if (sim.phase === 'build') for (const l of new Set(sim.nextWave().map(g => g.lane))) mark(rel(Math.atan2(LANES[l][0].x * 2 - p.x, -(LANES[l][0].z * 2 - p.z))), '#f0a63c', B.LANE_NAMES[l].replace(/^./, x => x.toUpperCase()), 11 + Math.sin(performance.now() / 250) * 2);
     // Fiender som står i samme retning slås sammen, med antall og avstand til den nærmeste.
     const list = [...sim.enemies.values()].map(e => ({ d: rel(Math.atan2(e.x - p.x, -(e.z - p.z))), m: Math.hypot(e.x - p.x, e.z - p.z), boss: !!B.ENEMIES[e.type].boss })).map(e => ({ ...e, d: Math.abs(e.d) > view * 0.93 ? Math.sign(e.d) * 3 : e.d })).sort((a, b) => a.d - b.d), groups: { d: number; m: number; n: number; boss: boolean }[] = [];
     for (const e of list) { const g = groups.at(-1); if (g && e.d - g.d < 0.34) { g.n++; g.m = Math.min(g.m, e.m); g.boss ||= e.boss; } else groups.push({ ...e, n: 1 }); }
@@ -134,18 +142,19 @@ export class Hud {
   /** Kartet dreier med kameraet, slik at opp alltid er fremover. */
   private map(sim: Sim, p: Player, yaw: number) {
     const cv = $('map') as HTMLCanvasElement, c = cv.getContext('2d')!, S = 336, k = S / (B.HALF * 4 + 8);
-    if (!this.mapBase) {
+    if (!this.mapBase || this.mapOf !== sim.stage) { this.mapOf = sim.stage; const th = THEMES[sim.stage];
       const b = this.mapBase = document.createElement('canvas'); b.width = b.height = S; const q = b.getContext('2d')!; q.translate(S / 2, S / 2);
-      q.fillStyle = '#5d7d49'; q.fillRect(-S / 2, -S / 2, S, S); q.strokeStyle = '#a98f66'; q.lineWidth = 9 * k; q.lineCap = 'round';
-      for (const l of LANES) { q.beginPath(); l.forEach((v, i) => (i ? q.lineTo(-v.x * 2 * k, -v.z * 2 * k) : q.moveTo(-v.x * 2 * k, -v.z * 2 * k))); q.stroke(); }
-      q.fillStyle = '#2f5738'; sim.grid.solid.forEach((v, i) => { if (v) q.fillRect((-cellX(i) * 2 - 2) * k, (-cellZ(i) * 2 - 2) * k, 2 * k + 0.6, 2 * k + 0.6); });
+      q.fillStyle = th.ground[0]; q.fillRect(-S / 2, -S / 2, S, S); q.strokeStyle = th.soil; q.lineWidth = 9 * k; q.lineCap = 'round';
+      for (const l of sim.grid.lanes) { q.beginPath(); l.forEach((v, i) => (i ? q.lineTo(-v.x * 2 * k, -v.z * 2 * k) : q.moveTo(-v.x * 2 * k, -v.z * 2 * k))); q.stroke(); }
+      sim.grid.solid.forEach((v, i) => { if (v === 3) return; q.fillStyle = v === 4 ? th.water?.color ?? '#5fb4c4' : v === 2 ? th.rock : th.hills[1]; if (v) q.fillRect((-cellX(i) * 2 - 2) * k, (-cellZ(i) * 2 - 2) * k, 2 * k + 0.6, 2 * k + 0.6); });
     }
     // Lerretet tegner (x, z) speilet, slik at øst ligger til høyre når nord er opp.
     c.clearRect(0, 0, S, S); c.save(); c.beginPath(); c.arc(S / 2, S / 2, S / 2, 0, 7); c.clip(); c.translate(S / 2, S / 2); c.rotate(yaw); c.drawImage(this.mapBase, -S / 2, -S / 2);
     const dot = (x: number, z: number, r: number, col: string) => { c.fillStyle = col; c.beginPath(); c.arc(-x * k, -z * k, r, 0, 7); c.fill(); };
     c.fillStyle = '#7fe3f5'; c.fillRect(-2.4 * k, -2.4 * k, 4.8 * k, 4.8 * k);
     for (const s of sim.structs.values()) { c.fillStyle = !B.isGun(s.type) ? '#d9c7a0' : s.gun ? '#f0a63c' : '#8b8f90'; c.fillRect((-s.x * 2 - 2) * k, (-s.z * 2 - 2) * k, 2 * k, 2 * k); }
-    if (sim.phase === 'build') { const t = 5 + Math.sin(performance.now() / 250) * 2; for (const l of new Set(sim.nextWave().map(g => g.lane))) dot(LANES[l][0].x * 1.75, LANES[l][0].z * 1.75, t + 3, '#ee6a4d'); }
+    dot(sim.grid.forge.x, sim.grid.forge.z, 6, '#ffb26b'); dot(sim.grid.portal.x, sim.grid.portal.z, 6, sim.parts.length >= PARTS_NEEDED ? '#c9a8ff' : '#6f726d');
+    if (sim.phase === 'build') { const t = 5 + Math.sin(performance.now() / 250) * 2; for (const l of new Set(sim.nextWave().map(g => g.lane))) dot(sim.grid.lanes[l][0].x * 1.75, sim.grid.lanes[l][0].z * 1.75, t + 3, '#ee6a4d'); }
     for (const e of sim.enemies.values()) dot(e.x, e.z, B.ENEMIES[e.type].boss ? 9 : B.ENEMIES[e.type].r > 1 ? 7 : 4.5, e.under ? '#c99a5a' : B.ENEMIES[e.type].fly ? '#ffb03d' : '#ff5b3d');
     c.translate(-p.x * k, -p.z * k); c.rotate(-yaw); c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, -9); c.lineTo(7, 7); c.lineTo(-7, 7); c.fill(); c.restore();
   }
@@ -159,52 +168,18 @@ export class Hud {
     this.sel = Math.max(0, buttons.findIndex(b => b.main)); this.mark();
   }
   close() { this.menuOpen = false; $('hud').style.opacity = '1'; $('menu').classList.add('hide'); $('menu').innerHTML = ''; }
-  private mark() { if (this.input.device !== 'pad') return; [...$('menu').querySelectorAll('button')].forEach((b, i) => { b.classList.toggle('sel', i === this.sel); if (i === this.sel) { b.scrollIntoView({ block: 'nearest' }); b.dispatchEvent(new Event('pointerenter')); } }); }
+  private mark() { if (this.input.device !== 'pad') return; [...$('menu').querySelectorAll('button')].forEach((b, i) => { b.classList.toggle('sel', i === this.sel); if (i === this.sel) { b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); b.dispatchEvent(new Event('pointerenter')); } }); }
 
-  /** Teknologi: én fane for våpen og én for forsterkninger, med forklaring til høyre. */
-  tree(sim: Sim, p: Player, slot: number, tab: number, on: { perk: (k: B.PerkKey) => void; tech: (t: Tech) => void; slot: (i: number) => void; tab: (i: number) => void; close: () => void }, focus?: string) {
-    const isWeapon = (t: Tech) => t.line < 5, can = (t: Tech) => !p.tech.includes(t.id) && !sim.techWhy(p, t.id);
-    const best = TIPS.map(id => techById.get(id)!).find(can);
-    const node = (t: Tech) => {
-      const own = p.tech.includes(t.id) || t.id === 'rifle', why = own ? '' : sim.techWhy(p, t.id), at = t.gun ? p.slots.indexOf(t.gun) : -1, need = t.needs && !p.tech.includes(t.needs) ? techById.get(t.needs)!.name : '';
-      const state = own ? (t.gun ? (at >= 0 ? `✓ I plass ${at + 1}` : '✓ Legg i plass') : '✓ Virker nå') : need ? `Krever ${need}` : p.level < t.level ? `Åpner på nivå ${t.level}` : why ? `Koster ${t.cost} poeng` : `Lås opp: ${t.cost} poeng`;
-      return `<button class="node ${own ? 'own' : why ? 'lock' : 'can'}" ${t.id === 'rifle' ? 'data-gun="rifle"' : `data-tech="${t.id}"`}>${best?.id === t.id ? '<em>Anbefalt</em>' : ''}<b>${t.name}</b><span>${state}</span></button>`;
-    };
-    const rifle: Tech = { id: 'rifle', line: 0, name: GUNS.rifle.name, text: GUNS.rifle.info, cost: 0, level: 1, gun: 'rifle' };
-    const count = (w: boolean) => TECH.filter(t => isWeapon(t) === w && can(t)).length, badge = (n: number) => (n ? `<i>${n} kan låses opp</i>` : '');
-    const perks = p.points && p.choices.length ? `<h3>Du gikk opp i nivå! Velg en gratis ferdighet${p.points > 1 ? ` (${p.points} igjen)` : ''}</h3><div class="perks">${p.choices.map(k => `<button data-perk="${k}"><b>${B.PERKS[k].name}</b>${B.PERKS[k].text}</button>`).join('')}</div>` : '';
-    const got = (Object.keys(B.PERKS) as B.PerkKey[]).filter(k => p.perks[k]).map(k => `${B.PERKS[k].name}${p.perks[k]! > 1 ? ' ×' + p.perks[k] : ''}`).join(', ');
-    this.menuOpen = true; $('menu').classList.remove('hide'); $('hud').style.opacity = '0';
-    const old = $('menu').querySelector('.tech')?.scrollTop ?? 0;
-    const slots = tab ? '' : `<div class="slotrow"><small>Våpnene du bærer (tast 1 til 3):</small>${p.slots.map((g, i) => `<button data-slot="${i}" class="${i === slot ? 'on' : ''}"><small>${i + 1}</small>${g ? gunDef(g).name : 'Tom plass'}</button>`).join('')}</div>`;
-    $('menu').innerHTML = `<div class="card tech"><div class="head"><div><h2>${titleFor(p.level)}, nivå ${p.level}</h2><div class="bar xp"><i style="width:${p.xp / B.xpNeeded(p.level) * 100}%"></i></div><small>${Math.floor(p.xp)} av ${B.xpNeeded(p.level)} erfaring til neste nivå${got ? ' · ' + got : ''}</small></div><div class="tp"><b>${p.tp}</b> teknologipoeng å bruke</div><button data-close class="main">Tilbake til spillet</button></div>
-      <p class="how">Du får <b>1 poeng</b> når du går opp i nivå, og <b>${B.WAVE_TP} poeng</b> for hver bølge du slår. <b class="y">Gule kort</b> kan du låse opp nå, <b class="c">blå</b> har du. Hver rad går fra venstre mot høyre.</p>
-      ${perks}<div class="tabs"><button data-tab="0" class="${tab ? '' : 'on'}">Våpen til deg selv ${badge(count(true))}</button><button data-tab="1" class="${tab ? 'on' : ''}">Forsterkninger som alltid virker ${badge(count(false))}</button></div>
-      <div class="split"><div>${slots}${LINES.map((l, i) => ((i < 5) === !tab ? `<div class="line"><i>${l}</i>${(i ? [] : [rifle]).concat(TECH.filter(t => t.line === i)).map(node).join('<u>›</u>')}</div>` : '')).join('')}</div><aside id="techinfo"></aside></div></div>`;
-    const card = $('menu').querySelector('.tech')!; card.scrollTop = old;
-    const now = gunDef(sim.gunId(p)), row = (n: string, v: number, was: number, max: number, unit = '') => `<div class="stat"><span>${n}</span><span class="b"><i style="width:${Math.min(100, v / max * 100)}%"></i></span><b class="${v > was * 1.02 ? 'up' : v < was * 0.98 ? 'dn' : ''}">${v.toLocaleString('nb', { maximumFractionDigits: 1 })}${unit}</b></div>`;
-    const info = (t: Tech | null) => {
-      if (!t) { $('techinfo').innerHTML = `<h4>${best ? 'Usikker på hva du skal velge?' : 'Ingen nye kort akkurat nå'}</h4><p>${best ? `Prøv <b>${best.name}</b> under ${isWeapon(best) ? 'Våpen' : 'Forsterkninger'}. ${best.text}.` : 'Slå flere bølger eller gå opp i nivå for å få poeng.'}</p><p>Pek på et kort for å se hva det gjør.</p>`; return; }
-      const own = t.id === 'rifle' || p.tech.includes(t.id), why = own ? '' : sim.techWhy(p, t.id), d = t.gun ? gunDef(t.gun) : null, hit = (w: typeof now) => w.dmg * (w.pellets ?? 1);
-      $('techinfo').innerHTML = `<h4>${t.name}</h4><p>${t.text}.</p>${d ? row('Skade per skudd', hit(d), hit(now), 300) + row('Skudd i sekundet', d.rate, now.rate, 19) + row('Rekkevidde', d.range, now.range, 90, ' m') + row('Magasin', d.clip!, now.clip!, 100) + `<small>Grønt er bedre og rødt er svakere enn ${now.name.toLowerCase()}, som du bruker nå.</small>` : ''}<div class="do ${why ? 'no' : ''}">${own ? (t.gun ? `Klikk for å legge det i plass ${slot + 1}` : 'Du har denne. Den virker hele tiden.') : why || `Klikk for å låse opp for ${t.cost} poeng`}</div>`;
-    };
-    info(null);
-    card.querySelectorAll<HTMLButtonElement>('button').forEach((b, i) => {
-      const d = b.dataset, t = d.gun ? rifle : techById.get(d.tech ?? '');
-      if (t) { b.onpointerenter = b.onfocus = () => info(t); b.onclick = () => on.tech(t); if (focus === t.id) info(t); }
-      if (d.perk) b.onclick = () => on.perk(d.perk as B.PerkKey);
-      if (d.slot) b.onclick = () => on.slot(+d.slot!);
-      if (d.tab) b.onclick = () => on.tab(+d.tab!);
-      if ('close' in d) b.onclick = on.close;
-      if (focus && (d.tech === focus || d.slot === focus || 'tab' + d.tab === focus)) this.sel = i;
-    });
-    if (!focus) this.sel = Math.max(0, [...card.querySelectorAll('button')].findIndex(b => 'perk' in b.dataset));
-    this.back = on.close; this.mark(); void SLOTS;
+  /** Åpner treet, smia eller reisekartet. */
+  panel(o: Open, close: () => void, focus?: string) {
+    this.menuOpen = true; $('menu').classList.remove('hide'); $('hud').style.opacity = '0'; $('menu').innerHTML = o.html; o.ready($('menu')); this.back = close;
+    const all = [...$('menu').querySelectorAll('button')], at = (f: (d: DOMStringMap) => boolean) => all.findIndex(b => f(b.dataset)), hit = focus ? at(d => Object.values(d).includes(focus)) : -1;
+    this.sel = Math.max(0, hit >= 0 ? hit : at(d => 'perk' in d) >= 0 ? at(d => 'perk' in d) : at(d => d.tech === 'start' || d.stage !== undefined || d.mod === 'dmg')); this.mark();
   }
   /** Styrekryss og A i menyer. */
   navigate(i: Input) {
     const n = $('menu').querySelectorAll('button'); if (!n.length) return;
-    if (this.back && (i.hit('perk') && i.device === 'kb' || i.hit('pause') || i.hit('cancel') && i.device === 'pad')) { this.back(); return; }
+    if (this.back && ((i.hit('perk') || i.hit('map') || i.hit('interact')) && i.device === 'kb' || i.hit('pause') || i.hit('cancel') && i.device === 'pad')) { this.back(); return; }
     if (i.device !== 'pad') return;
     const dx = (i.hit('right') ? 1 : 0) - (i.hit('left') ? 1 : 0), dy = (i.hit('down') ? 1 : 0) - (i.hit('up') ? 1 : 0);
     if (dx || dy) { // nærmeste knapp i den retningen man trykker

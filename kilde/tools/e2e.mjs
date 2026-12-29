@@ -49,7 +49,7 @@ const parts = {
     const p = await open(); await start(p); await S(p, () => { for (let i = 0; i < 14; i++) game.sim.damage(game.sim.spawn('raptor', 0), 9999, 1); }); await tick(p);
     await p.keyboard.press('t'); await p.waitForSelector('[data-perk]'); await p.screenshot({ path: '/tmp/shots/valg.png' }); while (await p.$('[data-perk]')) await p.click('[data-perk]'); await p.keyboard.press('t'); await until(p, () => game.state === 'play');
     assert.ok(await S(p, () => Object.keys(game.sim.players.get(1).perks).length >= 1 && !game.sim.players.get(1).points));
-    await S(p, () => { game.sim.wave = 24; game.sim.startWave(); game.sim.queue = []; }); await p.waitForSelector('text=Basen holdt', { timeout: 20000 }); return p;
+    await S(p, () => { game.sim.wave = 24; game.sim.startWave(); game.sim.queue = []; }); await p.waitForSelector('text=Basen holdt', { timeout: 20000 }); await p.click('text=Reis til'); await until(p, () => game.state === 'play' && game.sim.stage === 1 && game.sim.wave === 0); await tick(p); await p.screenshot({ path: '/tmp/shots/brett2.png' }); return p;
   },
   async 'grafikkvalg og vanskelighetsgrad'() {
     const p = await open(false, 'auto'), warn = []; p.on('console', m => /error|invalid/i.test(m.text()) && warn.push(m.text()));
@@ -57,10 +57,10 @@ const parts = {
     await S(p, () => { game.sim.request(1, 'place', { type: 'mg', x: 4, z: -6 }); for (const t of ['ptero', 'digger', 'stego', 'apato']) game.sim.spawn(t, 0); }); await tick(p);
     await p.keyboard.press('Escape'); await S(p, () => document.exitPointerLock()); await until(p, () => game.state === 'pause'); await p.click('text=Innstillinger');
     await p.selectOption('#o-diff', 'lett'); assert.equal(await S(p, () => game.sim.diff), 'lett'); await p.check('#o-fps');
-    for (const q of ['hoy', 'lav', 'middels', 'hoy', 'lav']) { await p.selectOption('#o-quality', q); await tick(p); assert.equal(await S(p, () => !!game.view.shadow), q !== 'lav'); }
+    for (const q of ['hoy', 'lav', 'middels', 'ultra', 'lav']) { await p.selectOption('#o-quality', q); await tick(p); assert.equal(await S(p, () => !!game.view.shadow), q !== 'lav'); }
     await p.selectOption('#o-quality', 'auto'); assert.equal(await S(p, () => game.settings.auto), 'hoy'); await p.screenshot({ path: '/tmp/shots/valg-grafikk.png' });
     await until(p, () => game.settings.auto !== 'hoy', null, 30000); await until(p, () => /bilder/.test(document.querySelector('#fps').textContent)); // treg programvaregrafikk skal gi lavere kvalitet
-    await p.reload(); await p.waitForSelector('#menu button', { timeout: 30000 }); assert.notEqual(await S(p, () => game.settings.auto), 'hoy'); assert.deepEqual(warn, []); return p;
+    assert.notEqual(await S(p, () => JSON.parse(localStorage.getItem('dinodefence.settings')).auto), 'hoy'); await p.waitForTimeout(1500); await p.reload(); await p.waitForSelector('#menu button', { timeout: 30000 }); assert.notEqual(await S(p, () => game.settings.auto), 'hoy'); assert.deepEqual(warn, []); return p;
   },
   async 'fart, automatisk bølge, kompass og skilt'() {
     const p = await open(false, 'middels'); await start(p); await S(p, () => { const s = game.sim, q = s.players.get(1); s.scrap = 900; s.request(1, 'place', { type: 'mg', x: 4, z: -7 }); q.x = 9; q.z = -11; }); await tick(p);
@@ -81,20 +81,32 @@ const parts = {
     await S(p, () => { const s = [...game.sim.structs.values()][0], q = game.sim.players.get(1); q.x = s.x * 2 + 1; q.z = s.z * 2 + 3; }); await tick(p); await press(2); await until(p, () => game.sim.players.get(1).held);
     await stand(p, 9, 9); await S(p, () => { PAD.axes[0] = 1; }); const x = 9; await played(p, 0.6); await S(p, () => { PAD.axes[0] = 0; }); assert.ok(await S(p, x => game.sim.players.get(1).x > x + 0.5, x), 'høyre spak skal gå mot høyre (øst når man ser nordover)');
     await S(p, () => { PAD.buttons[7].value = 1; }); await played(p, 0.6); await S(p, () => { PAD.buttons[7].value = 0; }); assert.ok(await S(p, () => game.sim.players.get(1).held.ammo < 200)); await press(12); await until(p, () => game.sim.phase === 'wave'); await S(p, () => { game.sim.players.get(1).tp = 5; }); await press(1); await press(14); await p.waitForSelector('.tech'); await press(12); await p.waitForTimeout(100);
-    for (let i = 0; i < 12 && !(await p.$('[data-tech=smg].sel')); i++) { const d = await S(p, () => { const a = document.querySelector('.sel').getBoundingClientRect(), b = document.querySelector('[data-tech=smg]').getBoundingClientRect(); return b.y > a.y + 20 ? 13 : b.y < a.y - 20 ? 12 : b.x > a.x ? 15 : 14; }); await press(d); }
-    await press(0); await until(p, () => game.sim.players.get(1).tech.includes('smg')); await press(1); await until(p, () => game.state === 'play'); await press(13); await until(p, () => game.sim.players.get(1).slot === 1);
+    for (let i = 0; i < 16 && !(await p.$('[data-tech=smg].sel')); i++) { const d = await S(p, () => { const a = document.querySelector('.sel').getBoundingClientRect(), b = document.querySelector('[data-tech=smg]').getBoundingClientRect(); return b.y > a.y + 20 ? 13 : b.y < a.y - 20 ? 12 : b.x > a.x ? 15 : 14; }); await press(d); }
+    await press(0); await until(p, () => game.sim.players.get(1).tech.smg); await press(1); await until(p, () => game.state === 'play'); assert.equal(await S(p, () => game.sim.players.get(1).slot), 1, 'nytt våpen tas i bruk med en gang'); await press(13); await until(p, () => game.sim.players.get(1).slot === 0);
     await press(9); await until(p, () => game.state === 'pause'); return p;
   },
   async 'teknologi, porter og oppgradering til fots'() {
     const p = await open(); await start(p); await S(p, () => { const s = game.sim, q = s.players.get(1); s.scrap = 5000; q.tp = 9; q.level = 5; s.request(1, 'place', { type: 'gate', x: 3, z: -6 }); s.request(1, 'place', { type: 'mg', x: 7, z: -6 }); q.x = 7; q.z = -9; }); await tick(p);
     await p.waitForSelector('text=Åpne porten'); await p.keyboard.press('e'); await until(p, () => game.sim.structAt(3, -6).open); await p.waitForSelector('text=Lukk porten'); await p.keyboard.press('u'); await until(p, () => game.sim.structAt(3, -6).lvl === 2);
     await stand(p, 15, -8.5); for (let l = 2; l <= 5; l++) { await until(p, l => new RegExp(`Nivå ${l}: `).test(document.querySelector("#sign").textContent), l); await p.keyboard.press('u'); await until(p, l => game.sim.structAt(7, -6).lvl === l, l); }
-    await p.keyboard.press('t'); await p.waitForSelector('.tech'); await p.click('[data-tech=smg]'); await p.click('[data-tech=assault]'); await until(p, () => game.sim.players.get(1).tech.length === 2); await p.click('[data-tech=railgun]'); assert.equal(await S(p, () => game.sim.players.get(1).tech.length), 2);
+    await p.keyboard.press('t'); await p.waitForSelector('.tech'); await p.click('[data-tech=smg]'); await p.click('[data-tech=assault]'); await until(p, () => Object.keys(game.sim.players.get(1).tech).length === 2); await p.click('[data-tech=railgun]'); assert.equal(await S(p, () => Object.keys(game.sim.players.get(1).tech).length), 2);
     await p.click('[data-slot="0"]'); await p.click('[data-tech=assault]'); assert.deepEqual(await S(p, () => game.sim.players.get(1).slots), ['assault', 'smg', 'rifle']); await p.click('text=Tilbake til spillet'); await until(p, () => game.state === 'play');
     await p.keyboard.press('2'); await until(p, () => game.sim.players.get(1).slot === 1); assert.match(await p.textContent('#gun'), /Maskinpistol/);
     // Våpenet skal peke dit skuddet går, også når man ser seg rundt.
     for (const yaw of [0, 1.2, -2.4]) { await S(p, y => game.look(y, -0.05), yaw); await played(p, 0.7); const d = await S(p, () => { const v = game.view, g = v.playerGun, a = v.aimAt, w = Math.atan2(a.x - g.position.x, a.z - g.position.z); return Math.abs(Math.atan2(Math.sin(g.rotation.y - w), Math.cos(g.rotation.y - w))); }); assert.ok(d < 0.08, 'våpenet peker feil: ' + d); }
     return p;
+  },
+  async 'smia, reisekartet og portalen'() {
+    const p = await open(); await start(p); await S(p, () => { const s = game.sim, q = s.players.get(1); q.bones = 500; s.best[0] = 10; s.request(1, 'place', { type: 'wall', x: 6, z: 6 }); q.x = s.grid.forge.x; q.z = s.grid.forge.z + 2.8; });
+    await p.waitForSelector('text=Bruk smia'); await p.keyboard.press('e'); await p.waitForSelector('.forge'); await p.click('[data-mod=dmg]'); await p.click('[data-gear=belt]'); await until(p, () => { const q = game.sim.players.get(1); return q.forge.rifle?.dmg === 1 && q.gear.belt === 1 && q.slots.length === 4 && q.bones < 500; }); await p.screenshot({ path: '/tmp/shots/smie.png' }); await p.keyboard.press('Escape'); await until(p, () => game.state === 'play');
+    await p.keyboard.press('m'); await p.waitForSelector('.world'); await p.click('[data-stage="4"]', { force: true }); assert.equal(await S(p, () => game.sim.stage), 0); await p.click('[data-stage="1"]'); await p.click('text=Reis hit'); await until(p, () => game.state === 'play' && game.sim.stage === 1); assert.equal(await S(p, () => game.sim.structs.size), 0);
+    await S(p, () => { const o = game.sim.grid.parts[0], q = game.sim.players.get(1); q.x = o.x; q.z = o.z; }); await until(p, () => game.sim.parts.length === 1);
+    await S(p, () => { const s = game.sim, q = s.players.get(1); while (s.parts.length < 8) s.parts.push('x' + s.parts.length); q.x = s.grid.portal.x; q.z = s.grid.portal.z + 2.8; }); await tick(p); await p.keyboard.press('e'); await p.waitForSelector('text=Himmeløya'); await p.screenshot({ path: '/tmp/shots/portal.png' }); if (await p.$('[data-stage="10"]')) await p.click('[data-stage="10"]'); await p.click('text=Reis hit'); await until(p, () => game.state === 'play' && game.sim.stage === 10);
+    await tick(p); await p.keyboard.press('m'); await p.click('[data-stage="0"]'); await p.click('text=Reis til basen'); await until(p, () => game.state === 'play' && game.sim.stage === 0 && game.sim.structs.size === 1); return p;
+  },
+  async 'eldre base fra 0.4'() {
+    const p = await open(); await S(p, () => localStorage.setItem('dinodefence.save', JSON.stringify({ v: 2, diff: 'normal', wave: 6, scrap: 90, coreHp: 800, structs: [{ type: 'mg', x: 5, z: 5, hp: 200, lvl: 3, owner: 1, open: false }], players: [{ id: 1, xp: 5, level: 6, points: 0, choices: [], perks: {}, kills: 9, tech: ['smg', 'tdmg', 'core'], tp: 2, slots: ['rifle', 'smg', null], slot: 1 }] })));
+    await p.reload(); await p.waitForSelector('text=Fortsett fra bølge 7', { timeout: 30000 }); await p.click('text=Fortsett fra bølge 7'); await p.waitForSelector('text=Teknologitreet er nytt'); assert.match(await p.textContent('#menu'), /du har 11 å bruke/); await p.click('text=Åpne treet'); await p.waitForSelector('.node'); assert.deepEqual(await S(p, () => [game.sim.players.get(1).tech, game.sim.structs.size]), [{ smg: 1 }, 1]); return p;
   },
   async 'full siste bølge, ressursbruk'() {
     const p = await open(); await start(p);
