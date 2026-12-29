@@ -74,14 +74,14 @@ const g = (type: EnemyType, n: number, lane: number, at: number, gap: number): G
 export const LANE_NAMES = ['nord', 'øst', 'vest'];
 /** Første brett: 25 bølger. Sjefer kommer i bølge 10, 15, 20 og 25. */
 export const WAVES: Group[][] = [
-  [g('raptor', 5, 0, 0, 2.5)],
-  [g('raptor', 8, 0, 0, 2)],
-  [g('raptor', 8, 0, 0, 1.8), g('raider', 2, 0, 8, 3)],
-  [g('raptor', 10, 1, 0, 1.7), g('raider', 3, 0, 8, 3)],
-  [g('raptor', 10, 0, 0, 1.6), g('trike', 1, 0, 6, 1)],
-  [g('raptor', 12, 1, 0, 1.6), g('ptero', 3, 0, 6, 3)],
-  [g('trike', 2, 0, 0, 10), g('raptor', 11, 0, 4, 1.6), g('raider', 4, 1, 8, 2.5)],
-  [g('raptor', 13, 2, 0, 1.5), g('digger', 3, 0, 6, 4)],
+  [g('raptor', 4, 0, 0, 2.6), g('raider', 1, 0, 7, 1), g('ptero', 1, 0, 11, 1)],
+  [g('raptor', 5, 0, 0, 2.2), g('digger', 2, 0, 5, 4), g('raider', 1, 0, 9, 1)],
+  [g('raptor', 6, 0, 0, 2), g('raider', 2, 0, 4, 3), g('ptero', 2, 1, 9, 2.5)],
+  [g('trike', 1, 1, 0, 1), g('raptor', 7, 1, 3, 1.9), g('raider', 2, 0, 9, 3)],
+  [g('ptero', 5, 0, 0, 2.2), g('raptor', 6, 0, 3, 1.8), g('digger', 3, 1, 8, 3)],
+  [g('stego', 1, 1, 0, 1), g('raptor', 9, 1, 3, 1.7), g('raider', 3, 0, 8, 2.6)],
+  [g('trike', 2, 0, 0, 9), g('raptor', 9, 0, 4, 1.7), g('raider', 4, 1, 8, 2.5), g('ptero', 2, 1, 12, 2.5)],
+  [g('raptor', 11, 2, 0, 1.6), g('digger', 4, 0, 5, 3.5), g('ptero', 4, 2, 10, 2.2)],
   [g('trike', 3, 1, 0, 8), g('raptor', 10, 1, 4, 1.5), g('ptero', 5, 0, 8, 2.4)],
   [g('raptor', 12, 0, 0, 1.5), g('trex', 1, 0, 12, 1)],
   [g('raptor', 16, 2, 0, 1.3), g('stego', 2, 1, 4, 9), g('raider', 5, 1, 8, 2.4)],
@@ -106,7 +106,8 @@ export const waveHp = (wave: number) => 1 + 0.03 * wave + 0.0068 * wave * wave;
 export const PLAYER_HP = 100;
 export const WALK = 5.6;
 export const SPRINT = 8.6;
-export const HEAVY = 3.7; // med tårnvåpen
+export const HEAVY = 4.2; // med tårnvåpen
+export const HEAVY_SPRINT = 7;
 export const JUMP = 6.5;
 export const GRAVITY = 18;
 export const PLAYER_R = 0.45;
@@ -131,9 +132,9 @@ export const PERKS: Record<PerkKey, { name: string; text: string }> = {
 export const PERK_MAX = 4;
 export type Difficulty = 'lett' | 'normal' | 'vanskelig';
 export const DIFFICULTY: Record<Difficulty, { name: string; text: string; hp: number; dmg: number; scrap: number }> = {
-  lett: { name: 'Lett', text: 'Svakere fiender og mer skrap', hp: 0.75, dmg: 0.7, scrap: 1.25 },
-  normal: { name: 'Normal', text: 'Rolig start, tøft mot slutten', hp: 1, dmg: 1, scrap: 1 },
-  vanskelig: { name: 'Vanskelig', text: 'Seige fiender som slår hardt, og mindre skrap', hp: 1.7, dmg: 1.5, scrap: 0.8 },
+  lett: { name: 'Lett', text: 'Rolig start, tøft mot slutten', hp: 1, dmg: 1, scrap: 1 },
+  normal: { name: 'Normal', text: 'Seigere fiender, du må selv være med og skyte', hp: 1.55, dmg: 1.35, scrap: 0.9 },
+  vanskelig: { name: 'Vanskelig', text: 'Svært seige fiender som slår hardt, og mindre skrap', hp: 1.9, dmg: 1.6, scrap: 0.8 },
 };
 export const xpNeeded = (level: number) => 45 + 28 * (level - 1);
 /** Skrap du får med deg når du prøver en tapt bølge på nytt. */

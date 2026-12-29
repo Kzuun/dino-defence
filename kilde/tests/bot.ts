@@ -67,7 +67,7 @@ export function play(skill: Skill, seed: number, retries = 0, diff: B.Difficulty
         if (e) {
           if (Math.floor(sim.time * 10) !== Math.floor((sim.time - 1 / 60) * 10)) aim = rnd() < skill.aim ? 0 : 0.12;
           const part = B.ENEMIES[e.type].parts[0], tx = e.x + Math.sin(e.yaw) * part.f, tz = e.z + Math.cos(e.yaw) * part.f;
-          const dx = tx - p.x, dy = part.y - 2, dz = tz - p.z, a = Math.atan2(dx, dz) + aim, h = Math.hypot(dx, dz), l = Math.hypot(h, dy);
+          const dx = tx - p.x, dy = part.y + e.y - 2, dz = tz - p.z, a = Math.atan2(dx, dz) + aim, h = Math.hypot(dx, dz), l = Math.hypot(h, dy);
           Object.assign(i, { ox: p.x, oy: 2, oz: p.z, dx: Math.sin(a) * h / l, dy: dy / l, dz: Math.cos(a) * h / l, fire: true });
           if (best < 5) { i.mx = -dx / h; i.mz = -dz / h; }
         }

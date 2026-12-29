@@ -198,8 +198,8 @@ export class Sim {
     }
     if (p.dead > 0) return 'Du er nede';
     if (action === 'slot') {
-      if (p.held) return 'Slipp tårnvåpenet først';
       if (!p.slots[a.slot]) return 'Tom våpenplass';
+      if (p.held) { this.stow(p); p.cd = 0.25; }
       if (a.slot !== p.slot) { p.slot = a.slot; p.reload = 0; p.cd = 0.25; this.emit('equip', { pid }); }
       return '';
     }
@@ -222,6 +222,7 @@ export class Sim {
         if (this.scrap < cost) return 'For lite skrap';
         const share = s.hp / this.structHp(s);
         this.scrap -= cost; s.lvl++; s.hp = this.structHp(s) * share;
+        for (const q of this.players.values()) if (q.held?.src === s.id) q.held.lvl = s.lvl;
         this.emit('upgraded', { id: s.id });
         return '';
       }
@@ -363,7 +364,7 @@ export class Sim {
   // ---------- Spiller ----------
   speed(p: Player) {
     const k = 1 + 0.07 * this.perk(p, 'speed');
-    if (p.held) return B.HEAVY * k * (1 + 0.2 * this.perk(p, 'carry'));
+    if (p.held) return (p.input.sprint && !p.input.fire ? B.HEAVY_SPRINT : B.HEAVY) * k * (1 + 0.2 * this.perk(p, 'carry'));
     return k * (p.input.sprint && !p.input.fire && p.reload <= 0 ? B.SPRINT : B.WALK);
   }
   private respawn(p: Player) {
@@ -420,6 +421,9 @@ export class Sim {
     s.hp += want; this.scrap = Math.max(0, this.scrap - want / B.REPAIR_HP_PER_SCRAP);
     this.emit('repair', { pid: p.id, id });
   }
+  /** Skade per kule med alt spilleren har av bonuser. */
+  gunDamage(p: Player) { return this.weapon(p).dmg * (p.held ? B.LEVEL_DMG[p.held.lvl - 1] : 1) * (1 + 0.12 * this.perk(p, 'dmg')) * (1 + B.LEVEL_UP_DMG * (p.level - 1)); }
+  heldVolley(p: Player) { return p.held && p.held.lvl >= B.MAX_LEVEL ? (this.has(p, 'tvolley') ? B.VOLLEY_TECH : B.VOLLEY) : 1; }
   private fire(p: Player) {
     const w = this.weapon(p), type: string = p.held?.type ?? this.gunId(p), i = p.input;
     if (!p.held) {
@@ -432,8 +436,8 @@ export class Sim {
       p.held.ammo--;
     }
     p.cd = 1 / w.rate;
-    const top = p.held && p.held.lvl >= B.MAX_LEVEL ? (this.has(p, 'tvolley') ? B.VOLLEY_TECH : B.VOLLEY) : 1;
-    const base = w.dmg * (p.held ? B.LEVEL_DMG[p.held.lvl - 1] : 1) * (1 + 0.12 * this.perk(p, 'dmg')) * (1 + B.LEVEL_UP_DMG * (p.level - 1)), weak = 1 + 0.25 * this.perk(p, 'crit');
+    const top = this.heldVolley(p);
+    const base = this.gunDamage(p), weak = 1 + 0.25 * this.perk(p, 'crit');
     const ends: number[][] = []; let any = false;
     const n = (w.pellets ?? 1) * top, spread = Math.max(w.spread ?? 0, top > 1 ? 0.045 : 0), len = Math.hypot(i.dx, i.dz) || 1;
     for (let k = 0; k < n; k++) {

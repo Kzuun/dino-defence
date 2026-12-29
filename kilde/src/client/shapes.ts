@@ -42,6 +42,9 @@ export const MUZZLE: Record<string, number> = { rifle: 0.86, smg: 0.52, assault:
 
 /** Farger per nivå: tre, stål, oransje, rødt og gull, blå energi. */
 const TRIM = [SAND, STEEL, ORANGE, RED, BLUE];
+const FLAG = [SAND, '#e9ddbb', '#e07a1e', '#b8231a', '#2f7fd0'];
+/** Tårnene vokser for hvert nivå. */
+export const GROW = [1, 1.04, 1.09, 1.14, 1.2], TALL = [1, 1.08, 1.17, 1.27, 1.4], GUNSIZE = [1, 1.12, 1.24, 1.36, 1.5];
 export function towerGun(m: Models, type: GunType, lvl: number): P {
   const trim = TRIM[lvl - 1], p: P = [], body = lvl >= 4 ? '#2a2f3a' : DARK, metal = lvl === 5 ? '#aab7c2' : STEEL;
   if (type === 'mg') {
@@ -76,6 +79,10 @@ export function towerBase(m: Models, type: GunType, lvl: number): P {
   if (lvl >= 3) around(4, X / 2, (x, z, a) => [m.box(0.2, 0.95, 0.34, lvl >= 4 ? '#2a2f3a' : STEEL, { at: [x * 0.74, 0.62, z * 0.74], rot: [-0.35, a, 0] }), m.box(0.22, 0.1, 0.36, trim, { at: [x * 0.6, 1.08, z * 0.6], rot: [-0.35, a, 0] })]);
   if (lvl >= 4) around(4, 0, (x, z, a) => [m.box(0.7, 0.5, 0.08, lvl === 5 ? '#5a6674' : '#7a2f26', { at: [x * 0.93, 0.35, z * 0.93], rot: [-0.25, a, 0] }), m.cyl(0.01, 0.07, 0.34, 4, lvl === 5 ? BLUE : GOLD, { at: [x * 1, 0.62, z * 1], rot: [0.9 * z, 0, -0.9 * x] })]);
   if (lvl === 5) { around(4, X / 2, (x, z) => [m.cyl(0.01, 0.1, 0.5, 5, BLUE, { at: [x * 0.86, 1.3, z * 0.86] }), m.cyl(0.1, 0.01, 0.16, 5, BLUE, { at: [x * 0.86, 0.97, z * 0.86] })]); p.push(m.cyl(0.66, 0.66, 0.05, 12, GOLD, { at: [0, 1.28, 0] })); }
+  // Flagg fra nivå 2, pigger fra nivå 3 og ildfat på nivå 4. Fargen følger nivået.
+  if (lvl >= 2) p.push(m.cyl(0.025, 0.035, 1.9 + lvl * 0.12, 5, STEEL, { at: [-0.62, 1.3 + lvl * 0.06, -0.55] }), m.box(0.03, 0.34, 0.56, FLAG[lvl - 1], { at: [-0.62, 2.05 + lvl * 0.12, -0.27] }), m.box(0.035, 0.1, 0.56, lvl >= 4 ? GOLD : DARK, { at: [-0.62, 2.05 + lvl * 0.12, -0.27] }));
+  if (lvl >= 3) around(8, X / 4, (x, z) => [m.cyl(0.005, 0.08, 0.5 + lvl * 0.06, 4, lvl === 3 ? STEEL : trim, { at: [x * 1.02, 0.3, z * 1.02], rot: [1.1 * z, 0, -1.1 * x] })]);
+  if (lvl === 4) for (const s of [1, -1]) p.push(m.cyl(0.05, 0.06, 0.9, 5, DARK, { at: [s * 0.78, 0.95, 0.35] }), m.cyl(0.19, 0.08, 0.2, 7, GOLD, { at: [s * 0.78, 1.45, 0.35] }));
   return p;
 }
 

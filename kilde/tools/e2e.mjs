@@ -1,4 +1,5 @@
 // Spiller med ekte tastetrykk, mus og en simulert controller. Hver del kjører i sin egen fane samtidig.
+// Kjør «lagring» og «grafikkvalg» hver for seg: med flere faner samtidig kan nettleseren gi gammel localStorage rett etter ny lasting.
 import { createRequire } from 'node:module'; import assert from 'node:assert/strict'; import { mkdirSync } from 'node:fs';
 const { chromium } = createRequire('/opt/node-tools/node_modules/')('playwright'); mkdirSync('/tmp/shots', { recursive: true });
 const b = await chromium.launch({ args: ['--use-angle=vulkan', '--ignore-gpu-blocklist'] });
@@ -10,7 +11,7 @@ async function open(pad, quality = 'lav') {
   pages.push(p);
   await p.addInitScript(q => { if (!localStorage.getItem('dinodefence.settings')) localStorage.setItem('dinodefence.settings', JSON.stringify({ quality: q })); }, quality); // lav grafikk, siden testen tegner uten skjermkort
   if (pad) await p.addInitScript(() => { const z = () => ({ value: 0, pressed: false }); window.PAD = { id: 'Xbox', index: 0, mapping: 'standard', connected: true, axes: [0, 0, 0, 0], buttons: Array.from({ length: 17 }, z) }; navigator.getGamepads = () => [window.PAD]; });
-  await p.goto(url); await p.waitForFunction(() => window.game && document.querySelector('#menu button'), null, { timeout: 15000 }); return p;
+  await p.goto(url); await p.waitForFunction(() => window.game && document.querySelector('#menu button'), null, { timeout: 30000 }); return p;
 }
 const start = async p => { await p.click('text=Nytt spill'); await p.click('#menu button:has-text("Normal")'); };
 const S = (p, f, a) => p.evaluate(f, a), until = (p, f, a, ms = 8000) => p.waitForFunction(f, a, { timeout: ms }), tick = p => p.waitForTimeout(350);
@@ -40,7 +41,9 @@ const parts = {
     await p.keyboard.press('g'); await until(p, () => game.sim.phase === 'wave'); await S(p, () => { game.sim.coreHp = 1; const q = game.sim.players.get(1); q.x = 18; q.z = 18; const e = game.sim.spawn('trex', 0); e.x = 0; e.z = -5; });
     await p.waitForSelector('text=Prøv bølgen på nytt', { timeout: 20000 }); await p.screenshot({ path: '/tmp/shots/tap.png' }); await p.click('text=Prøv bølgen på nytt'); await tick(p);
     assert.deepEqual(await S(p, () => [game.sim.phase, game.sim.wave, game.sim.structs.size]), ['build', 2, 1]);
-    await p.reload(); await p.waitForSelector('text=Fortsett fra bølge 3', { timeout: 15000 }); await p.click('text=Fortsett fra bølge 3'); await tick(p); assert.equal(await S(p, () => game.sim.structs.size), 1); return p;
+    await p.reload(); await p.waitForSelector('text=Fortsett fra bølge 3', { timeout: 30000 }); await p.click('text=Fortsett fra bølge 3'); await tick(p); assert.equal(await S(p, () => game.sim.structs.size), 1);
+    // Å åpne siden og lukke den fra hovedmenyen skal ikke røre den lagrede basen.
+    await p.reload(); await p.waitForSelector('text=Fortsett fra bølge 3', { timeout: 30000 }); await p.reload(); await p.waitForSelector('text=Fortsett fra bølge 3', { timeout: 30000 }); return p;
   },
   async 'nivåvalg og seier'() {
     const p = await open(); await start(p); await S(p, () => { for (let i = 0; i < 14; i++) game.sim.damage(game.sim.spawn('raptor', 0), 9999, 1); }); await tick(p);
@@ -57,7 +60,19 @@ const parts = {
     for (const q of ['hoy', 'lav', 'middels', 'hoy', 'lav']) { await p.selectOption('#o-quality', q); await tick(p); assert.equal(await S(p, () => !!game.view.shadow), q !== 'lav'); }
     await p.selectOption('#o-quality', 'auto'); assert.equal(await S(p, () => game.settings.auto), 'hoy'); await p.screenshot({ path: '/tmp/shots/valg-grafikk.png' });
     await until(p, () => game.settings.auto !== 'hoy', null, 30000); await until(p, () => /bilder/.test(document.querySelector('#fps').textContent)); // treg programvaregrafikk skal gi lavere kvalitet
-    await p.reload(); await p.waitForSelector('#menu button', { timeout: 15000 }); assert.notEqual(await S(p, () => game.settings.auto), 'hoy'); assert.deepEqual(warn, []); return p;
+    await p.reload(); await p.waitForSelector('#menu button', { timeout: 30000 }); assert.notEqual(await S(p, () => game.settings.auto), 'hoy'); assert.deepEqual(warn, []); return p;
+  },
+  async 'fart, automatisk bølge, kompass og skilt'() {
+    const p = await open(false, 'middels'); await start(p); await S(p, () => { const s = game.sim, q = s.players.get(1); s.scrap = 900; s.request(1, 'place', { type: 'mg', x: 4, z: -7 }); q.x = 9; q.z = -11; }); await tick(p);
+    await p.waitForSelector('#sign:not(.hide)'); assert.match(await p.textContent('#sign'), /Nivå 1 av 5.*Nivå 2: \+40 % skade.*UOppgrader for/s); await p.keyboard.press('u'); await until(p, () => /Nivå 2 av 5/.test(document.querySelector('#sign').textContent));
+    await p.keyboard.press('e'); await until(p, () => game.sim.players.get(1).held); await until(p, () => /Tårn-maskingevær, nivå 2/.test(document.querySelector('#gun').textContent)); assert.match(await p.textContent('#stats'), /Skade.*Rekkevidde/s);
+    await p.keyboard.press('1'); await until(p, () => !game.sim.players.get(1).held);
+    await p.keyboard.press('v'); await p.keyboard.press('v'); await until(p, () => /3x/.test(document.querySelector('#pace b.on').textContent)); await p.keyboard.press('n'); await until(p, () => /På/.test(document.querySelector('#pace').textContent));
+    await S(p, () => { game.sim.request(1, 'start'); const s = game.sim; s.queue = []; const e = s.spawn('raptor', 0); e.x = 9; e.z = -30; s.damage(e, 1, 1); }); await tick(p);
+    assert.match(await S(p, () => game.view.bars.subMeshes[0].effect.defines), /INSTANCESCOLOR/); await p.screenshot({ path: '/tmp/shots/fart.png' });
+    await S(p, () => { game.settings.quality = 'lav'; game.applyQuality(); });
+    await S(p, () => game.sim.enemies.clear()); await until(p, () => game.sim.phase === 'build' && /Starter om/.test(document.querySelector('#next').textContent)); await until(p, () => game.sim.phase === 'wave' && game.sim.wave === 1, null, 40000);
+    await p.keyboard.press('n'); await p.keyboard.press('v'); return p;
   },
   async controller() {
     const p = await open(true), frames = () => S(p, () => new Promise(r => { let n = 0; const o = game.scene.onAfterRenderObservable.add(() => { if (++n === 3) { o.remove(); r(); } }); })), press = async i => { await S(p, i => { PAD.buttons[i].value = 1; }, i); await frames(); await S(p, i => { PAD.buttons[i].value = 0; }, i); await frames(); };
@@ -73,7 +88,7 @@ const parts = {
   async 'teknologi, porter og oppgradering til fots'() {
     const p = await open(); await start(p); await S(p, () => { const s = game.sim, q = s.players.get(1); s.scrap = 5000; q.tp = 9; q.level = 5; s.request(1, 'place', { type: 'gate', x: 3, z: -6 }); s.request(1, 'place', { type: 'mg', x: 7, z: -6 }); q.x = 7; q.z = -9; }); await tick(p);
     await p.waitForSelector('text=Åpne porten'); await p.keyboard.press('e'); await until(p, () => game.sim.structAt(3, -6).open); await p.waitForSelector('text=Lukk porten'); await p.keyboard.press('u'); await until(p, () => game.sim.structAt(3, -6).lvl === 2);
-    await stand(p, 15, -8.5); for (let l = 2; l <= 5; l++) { await p.waitForSelector(`text=Oppgrader maskingevær til nivå ${l}`); await p.keyboard.press('u'); await until(p, l => game.sim.structAt(7, -6).lvl === l, l); }
+    await stand(p, 15, -8.5); for (let l = 2; l <= 5; l++) { await until(p, l => new RegExp(`Nivå ${l}: `).test(document.querySelector("#sign").textContent), l); await p.keyboard.press('u'); await until(p, l => game.sim.structAt(7, -6).lvl === l, l); }
     await p.keyboard.press('t'); await p.waitForSelector('.tech'); await p.click('[data-tech=smg]'); await p.click('[data-tech=assault]'); await until(p, () => game.sim.players.get(1).tech.length === 2); await p.click('[data-tech=railgun]'); assert.equal(await S(p, () => game.sim.players.get(1).tech.length), 2);
     await p.click('[data-slot="0"]'); await p.click('[data-tech=assault]'); assert.deepEqual(await S(p, () => game.sim.players.get(1).slots), ['assault', 'smg', 'rifle']); await p.click('text=Tilbake til spillet'); await until(p, () => game.state === 'play');
     await p.keyboard.press('2'); await until(p, () => game.sim.players.get(1).slot === 1); assert.match(await p.textContent('#gun'), /Maskinpistol/);

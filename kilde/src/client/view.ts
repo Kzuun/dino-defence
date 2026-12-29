@@ -22,7 +22,7 @@ import type { AnimationGroup } from '@babylonjs/core/Animations/animationGroup';
 import '@babylonjs/core/Animations/animatable';
 import * as B from '../core/balance.ts';
 import { GUNS, type GunId, type WeaponDef } from '../core/arsenal.ts';
-import { MUZZLE, wallHeight } from './shapes.ts';
+import { GROW, GUNSIZE, MUZZLE, TALL, wallHeight } from './shapes.ts';
 import { cellX, cellZ, center, laneDistance, noise, rng, N } from '../core/grid.ts';
 import type { Enemy, GameEvent, Item, Player, Shell, Sim, Struct } from '../core/sim.ts';
 import { matrix, Models } from './models.ts';
@@ -186,7 +186,7 @@ class Flyer {
   show(on: boolean) { this.root.setEnabled(on); this.current = ''; this.body.rotation.z = 0; }
 }
 interface EView { a: Actor | Flyer; y: number; x: number; z: number; yaw: number; attack: number; gun?: InstancedMesh }
-interface SView { links: number; leaves: TransformNode[]; swing: number; base: InstancedMesh; pivot: TransformNode | null; gun: InstancedMesh | null; lvl: number; hasGun: boolean; kick: number; yaw: number; drop: number }
+interface SView { orbs: InstancedMesh[]; arrow: InstancedMesh | null; pop: number; links: number; leaves: TransformNode[]; swing: number; base: InstancedMesh; pivot: TransformNode | null; gun: InstancedMesh | null; lvl: number; hasGun: boolean; kick: number; yaw: number; drop: number }
 
 export class View {
   models: Models;
@@ -223,7 +223,7 @@ export class View {
     this.glowPuffs = new Puffs(scene, true, 900); this.smoke = new Puffs(scene, false, 420); this.spots = new Spots(scene);
     this.bits = new Bits(scene, this.models);
     this.bars = CreatePlane('liv', { size: 1 }, scene); this.bars.material = this.models.glow; this.models.glow.backFaceCulling = false; this.bars.isPickable = false; this.bars.alwaysSelectAsActiveMesh = true; this.bars.renderingGroupId = 1;
-    this.bars.thinInstanceSetBuffer('matrix', this.barMats, 16, false); this.bars.thinInstanceSetBuffer('color', this.barCols, 4, false); this.bars.thinInstanceCount = 0;
+    this.bars.thinInstanceSetBuffer('matrix', this.barMats, 16, false); this.bars.thinInstanceSetBuffer('color', this.barCols, 4, false); this.barMats[15] = 1; this.bars.thinInstanceCount = 1; // aldri null: da mister materialet fargene
     this.world();
     this.buildUi();
     scene.onAfterAnimationsObservable.add(() => this.pose());
@@ -336,7 +336,7 @@ export class View {
   }
   private types = new Map<number, B.EnemyType>();
   private release(id: number, v: EView) { v.a.show(false); v.gun?.setEnabled(false); this.pool.get(this.types.get(id)!)!.push(v); this.enemies.delete(id); this.types.delete(id); }
-  private dropStruct(id: number) { const s = this.structs.get(id); if (!s) return; this.cast(s.base, false); if (s.gun) this.cast(s.gun, false); s.base.dispose(); s.gun?.dispose(); s.pivot?.dispose(); for (const l of s.leaves) { for (const c of l.getChildMeshes()) this.cast(c, false); l.dispose(); } this.structs.delete(id); }
+  private dropStruct(id: number) { const s = this.structs.get(id); if (!s) return; this.cast(s.base, false); if (s.gun) this.cast(s.gun, false); s.base.dispose(); s.gun?.dispose(); s.pivot?.dispose(); for (const o of s.orbs) o.dispose(); s.arrow?.dispose(); for (const l of s.leaves) { for (const c of l.getChildMeshes()) this.cast(c, false); l.dispose(); } this.structs.delete(id); }
 
   /** Legger våpnene i hendene og peker dem dit skuddet faktisk går. Kjøres etter animasjonene. */
   private pose() {
@@ -365,6 +365,8 @@ export class View {
     const m = this.models.get('spor' + color, () => this.models.merge('spor', [this.models.box(1, 1, 1, color)], this.models.glow));
     m.position.copyFrom(a).addInPlace(b).scaleInPlace(0.5); m.scaling.set(thick, thick, d); m.lookAt(b); this.tracers.push({ m, t: time });
   }
+  /** Glimt i hånden når man får et nytt våpen. */
+  private grab() { for (let i = 0; i < 12; i++) this.glowPuffs.add(this.gunTip.x, this.gunTip.y, this.gunTip.z, rnd(-1.6, 1.6), rnd(-0.6, 1.8), rnd(-1.6, 1.6), rnd(0.3, 0.55), 0.3, SPARK, 0, 0.2, 0.9); }
   private flash(p: Vector3, n = 5) { for (let i = 0; i < n; i++) this.bit(p.x, p.y, p.z, rnd(-2, 2), rnd(-1, 2), rnd(-2, 2), rnd(0.04, 0.1), rnd(0.12, 0.28), pick(FIRE)); this.glowPuffs.add(p.x, p.y, p.z, 0, 0, 0, 0.07, n > 6 ? 1.5 : 0.8, FIRE[0], 0, 0.4, 1); if (n > 6) this.bit(p.x, p.y, p.z, rnd(-0.5, 0.5), 0.8, rnd(-0.5, 0.5), 0.6, 0.3, SMOKE[1]); this.light(p.x, p.y + 0.3, p.z, n > 6 ? 2.2 : 1.1, FIRE[1]); }
   private stream(p: Vector3, yaw: number, pitch: number, range: number, cols = FIRE) {
     for (let i = 0; i < 4; i++) { const a = yaw + rnd(-0.16, 0.16), v = range / 0.45 * rnd(0.75, 1.05); this.bit(p.x, p.y, p.z, Math.sin(a) * v, Math.sin(pitch) * v + rnd(-0.6, 0.9), Math.cos(a) * v, rnd(0.3, 0.48), rnd(0.2, 0.5), pick(cols)); }
@@ -402,10 +404,10 @@ export class View {
       case 'zap': for (let i = 1; i < e.path.length; i++) { const [a, b] = [e.path[i - 1], e.path[i]]; let q = new Vector3(a[0], a[1], a[2]); for (let k = 1; k <= 3; k++) { const f = k / 3, o = k < 3 ? 0.35 : 0, n = new Vector3(a[0] + (b[0] - a[0]) * f + rnd(-o, o), a[1] + rnd(-o, o), a[2] + (b[2] - a[2]) * f + rnd(-o, o)); this.tracer(q, n.x, n.y, n.z, 0.07, '#c9a8ff', 0.12); q = n; } } break;
       case 'tshot': {
         const s = sim.structs.get(e.id), v = this.structs.get(e.id); if (!s || !v) break;
-        const len = 1.2 + s.lvl * 0.06, side = Math.cos(s.yaw), fwd = Math.sin(s.yaw), m = new Vector3(center(s.x) + fwd * len, 1.75, center(s.z) + side * len); v.kick = 1;
+        const len = (1.2 + s.lvl * 0.03) * GUNSIZE[s.lvl - 1], high = 1.75 * TALL[s.lvl - 1], side = Math.cos(s.yaw), fwd = Math.sin(s.yaw), m = new Vector3(center(s.x) + fwd * len, high, center(s.z) + side * len); v.kick = 1;
         sfx.play(e.gun, m.x, m.z);
         if (e.gun === 'flame') { const n = sim.volley(s); for (let i = 0; i < n; i++) this.stream(m, s.yaw + (i - (n - 1) / 2) * 0.35, -0.1, sim.range(s)); }
-        else e.ends.forEach(([x, y, z]: number[], i: number) => { const o = i ? (i % 2 ? 0.2 : -0.2) : 0, a = new Vector3(m.x + side * o, m.y, m.z - fwd * o); this.flash(a, e.gun === 'cannon' ? 8 : 2); if (e.gun === 'mg') this.tracer(a, x, y, z, 0.04, s.lvl === 5 ? '#9fe9ff' : '#fff0a8'); });
+        else e.ends.forEach(([x, y, z]: number[], i: number) => { const o = i ? (i % 2 ? 0.2 : -0.2) : 0, a = new Vector3(m.x + side * o, m.y, m.z - fwd * o); this.flash(a, e.gun === 'cannon' ? 8 : 2); if (e.gun === 'mg') this.tracer(a, x, y, z, 0.03 + s.lvl * 0.012, ['#fff0a8', '#fff0a8', '#ffb35a', '#ff7a5a', '#8fefff'][s.lvl - 1]); });
         break;
       }
       case 'gate': { const s = sim.structs.get(e.id); if (s) sfx.play(e.open ? 'open' : 'close', center(s.x), center(s.z)); break; }
@@ -433,10 +435,10 @@ export class View {
       case 'corehit': sfx.play('corehit', 0, 0); this.burst(0, 2.5, 0, 6, 4, [CYAN], 0.2, 0.5); break;
       case 'repair': if (Math.random() < 0.25) { const s = sim.structs.get(e.id); if (s) { sfx.play('repair'); this.burst(center(s.x), 1.2, center(s.z), 2, 2.5, [GREEN, SPARK], 0.12, 0.4); } } break;
       case 'placed': { const s = sim.structs.get(e.id)!; sfx.play('place'); this.burst(center(s.x), 0.2, center(s.z), 10, 3, [DUST], 0.25, 0.5); break; }
-      case 'upgraded': { const s = sim.structs.get(e.id)!; sfx.play('upgrade'); this.burst(center(s.x), 1, center(s.z), 14, 4, [CYAN, SPARK], 0.16, 0.7, 4); break; }
+      case 'upgraded': { const s = sim.structs.get(e.id)!; sfx.play('upgrade'); const x = center(s.x), z = center(s.z), c = [SPARK, SPARK, FIRE[1], FIRE[2], CYAN][s.lvl - 1]; this.burst(x, 1, z, 14, 4, [c, SPARK], 0.16, 0.7, 4); this.updateStruct(s, 0); this.structs.get(s.id)!.pop = 1; for (let i = 0; i < 22; i++) { const a = i / 22 * 6.283; this.glowPuffs.add(x + Math.cos(a) * 1.2, 0.2, z + Math.sin(a) * 1.2, 0, 3 + s.lvl * 0.5, 0, 0.8, 0.4, c, 0, 0.3, 0.9); } this.light(x, 2, z, 3, c); break; }
       case 'phit': if (e.pid === me) { sfx.play('ouch'); this.shake = Math.max(this.shake, 0.25); } break;
-      case 'sold': case 'detach': case 'attach': case 'reload': case 'empty': case 'wave': case 'cleared': case 'lost': case 'level': sfx.play(e.t === 'sold' ? 'sell' : e.t); if (e.t === 'reload') this.player.arms('2H_Ranged_Reload', false, 1, true); break;
-      case 'pickup': sfx.play('detach'); break;
+      case 'sold': case 'detach': case 'attach': case 'reload': case 'empty': case 'wave': case 'cleared': case 'lost': case 'level': sfx.play(e.t === 'sold' ? 'sell' : e.t); if (e.t === 'detach') this.grab(); if (e.t === 'reload') this.player.arms('2H_Ranged_Reload', false, 1, true); break;
+      case 'pickup': sfx.play('detach'); this.grab(); break;
       case 'won': sfx.play('cleared'); break;
     }
   }
@@ -478,7 +480,7 @@ export class View {
     const own = this.sim().gunId(p), key = p.held ? p.held.type + p.held.lvl : own;
     if (key !== this.playerGunKey) {
       if (this.playerGun) { this.cast(this.playerGun, false); this.playerGun.dispose(); }
-      this.playerGunKey = key; this.playerGun = this.models.gun(p.held?.type ?? own, p.held?.lvl); this.playerGun.scaling.setAll(p.held ? 0.72 : 1); this.cast(this.playerGun);
+      this.playerGunKey = key; this.playerGun = this.models.gun(p.held?.type ?? own, p.held?.lvl); this.playerGun.scaling.setAll(p.held ? 0.85 : 1.12); this.cast(this.playerGun);
     }
     const sp = Math.hypot(i.mx, i.mz), v = this.sim().speed(p) / 5.6;
     if (p.y > 0.05) act.play('Jump_Idle');
@@ -493,7 +495,7 @@ export class View {
   }
   private updateEnemy(e: Enemy, dt: number, k: number) {
     let v = this.enemies.get(e.id);
-    if (!v) { v = this.pool.get(e.type)!.pop() ?? this.makeEnemy(e.type); v.a.show(true); v.y = e.under ? -3 : e.y; v.x = e.x; v.z = e.z; v.yaw = e.yaw; v.attack = 0; this.enemies.set(e.id, v); this.types.set(e.id, e.type); }
+    if (!v) { v = this.pool.get(e.type)!.pop() ?? this.makeEnemy(e.type); v.a.show(true); v.y = e.under ? -3 : e.y; v.x = e.x; v.z = e.z; v.yaw = e.yaw; v.attack = 0; v.a.root.scaling.setAll(SCALE[e.type] * (B.ENEMIES[e.type].boss ? 1 : 0.9 + (e.id * 0.618 % 1) * 0.24)); this.enemies.set(e.id, v); this.types.set(e.id, e.type); }
     v.x += (e.x - v.x) * k; v.z += (e.z - v.z) * k; v.yaw = lerpAngle(v.yaw, e.yaw, k); v.attack -= dt;
     v.y += ((e.under ? -3 : e.y) - v.y) * (1 - Math.exp(-dt * (e.under ? 16 : 9))); v.a.root.position.set(v.x, v.y, v.z);
     if (e.under && Math.random() < dt * 40) { const a = rnd(0, 6.28); this.bits.add(v.x + Math.cos(a) * 0.6, 0.1, v.z + Math.sin(a) * 0.6, rnd(-0.8, 0.8), rnd(1, 2.6), rnd(-0.8, 0.8), 0.5, rnd(0.15, 0.32), BROWN, 9); if (Math.random() < 0.4) this.bit(v.x, 0.2, v.z, 0, 0.8, 0, 0.6, 0.4, DUST); }
@@ -510,13 +512,24 @@ export class View {
     if (v && (v.lvl !== s.lvl || v.hasGun !== s.gun || v.links !== links)) { this.dropStruct(s.id); v = undefined; }
     if (!v) {
       const base = this.models.struct(s.type, s.lvl, links); base.position.set(x, 0, z); this.cast(base);
-      v = { base, links, leaves: [], swing: s.open ? 1 : 0, pivot: null, gun: null, lvl: s.lvl, hasGun: s.gun, kick: 0, yaw: s.yaw, drop: 1 };
-      if (s.gun) { v.pivot = new TransformNode('tårn'); v.pivot.position.set(x, 1.7, z); v.gun = this.models.gun(s.type as B.GunType, s.lvl); v.gun.scaling.setAll(1 + (s.lvl - 1) * 0.05); v.gun.parent = v.pivot; this.cast(v.gun); }
+      v = { base, orbs: [], arrow: null, pop: 0, links, leaves: [], swing: s.open ? 1 : 0, pivot: null, gun: null, lvl: s.lvl, hasGun: s.gun, kick: 0, yaw: s.yaw, drop: 1 };
+      if (s.gun) { v.pivot = new TransformNode('tårn'); v.pivot.position.set(x, 1.7 * TALL[s.lvl - 1], z); v.gun = this.models.gun(s.type as B.GunType, s.lvl); v.gun.scaling.setAll(GUNSIZE[s.lvl - 1]); v.gun.parent = v.pivot; this.cast(v.gun); }
+      if (B.isGun(s.type) && s.lvl === 5) for (let i = 0; i < 3; i++) v.orbs.push(this.models.get('krystallkule', () => this.models.merge('krystallkule', [this.models.cyl(0.12, 0.005, 0.2, 5, '#5fd0e8', { at: [0, -0.1, 0] }), this.models.cyl(0.005, 0.12, 0.26, 5, '#bff0ff', { at: [0, 0.13, 0] })])));
       if (s.type === 'gate') {
         if (!links) base.rotation.y = Math.PI / 2;
         for (const side of [1, -1]) { const hinge = new TransformNode('hengsel'), leaf = this.models.leaf(s.lvl); hinge.parent = base; hinge.position.x = side * 0.76; leaf.parent = hinge; if (side > 0) leaf.rotation.y = Math.PI; this.cast(leaf); v.leaves.push(hinge); }
       }
       this.structs.set(s.id, v);
+    }
+    if (B.isGun(s.type)) {
+      v.pop = Math.max(0, v.pop - dt * 2.2); const l = s.lvl - 1, k = 1 + Math.sin(v.pop * Math.PI) * 0.18, t = shared.time;
+      v.base.scaling.set(GROW[l] * k, TALL[l] * k, GROW[l] * k);
+      v.orbs.forEach((o, i) => { const a = t * 1.3 + i * 2.094; o.position.set(x + Math.cos(a) * 1.25, 2.05 + Math.sin(t * 2 + i * 2) * 0.22, z + Math.sin(a) * 1.25); o.rotation.y = t * 3; o.scaling.setAll(1.25); });
+      if (s.lvl === 4 && Math.random() < dt * 14) this.glowPuffs.add(x + (Math.random() < 0.5 ? 1 : -1) * 0.78 * GROW[l], 1.62 * TALL[l], z + 0.35 * GROW[l], 0, 1.1, 0, 0.45, 0.42, pick(FIRE), 0, 0.2, 0.8);
+      // Gul pil over tårn du har råd til å oppgradere.
+      const can = sim.phase === 'build' && s.lvl < B.MAX_LEVEL && sim.scrap >= sim.upgradeCost(s) && Math.hypot(x - this.px, z - this.pz) < 18 && Math.hypot(x - this.px, z - this.pz) > 4.5;
+      if (can && !v.arrow) v.arrow = this.models.get('opp-pil', () => this.models.merge('opp-pil', [this.models.cyl(0.005, 0.2, 0.22, 4, '#f0a63c', { at: [0, 0.2, 0] }), this.models.box(0.11, 0.2, 0.11, '#f0a63c')], this.models.glow));
+      if (v.arrow) { v.arrow.setEnabled(can); v.arrow.position.set(x, 3.05 * TALL[l] + Math.sin(t * 3) * 0.12, z); v.arrow.rotation.y = t * 2; }
     }
     if (v.leaves.length) { v.swing += ((s.open ? 1 : 0) - v.swing) * (1 - Math.exp(-dt * 9)); v.leaves[0].rotation.y = -v.swing * 1.65; v.leaves[1].rotation.y = v.swing * 1.65; }
     if (v.pivot && v.gun) { v.kick = Math.max(0, v.kick - dt * 9); v.yaw = lerpAngle(v.yaw, s.yaw, 1 - Math.exp(-dt * 20)); v.pivot.rotation.set(-s.pitch, v.yaw, 0); v.gun.position.z = -v.kick * (s.type === 'cannon' ? 0.3 : 0.08); }
@@ -533,9 +546,10 @@ export class View {
     };
     const bar = (x: number, y: number, z: number, w: number, f: number, c: number[]) => { quad(x, y, z, w + 0.08, 0.2, 0, [0.08, 0.1, 0.1, 1]); quad(x + fx * 0.03, y + fy * 0.03, z + fz * 0.03, w * f, 0.12, -w * (1 - f) / 2 * 1, c); };
     for (const e of sim.enemies.values()) if (e.hp < e.max && !e.under) { const v = this.enemies.get(e.id); if (v) bar(v.x, v.y + B.ENEMIES[e.type].height + 0.7, v.z, B.ENEMIES[e.type].boss ? 3 : B.ENEMIES[e.type].r > 1 ? 1.8 : 1.1, Math.max(0, e.hp / e.max), [0.93, 0.36, 0.25, 1]); }
-    for (const s of sim.structs.values()) { const f = s.hp / sim.structHp(s); if (f < 0.995) bar(center(s.x), 2.9, center(s.z), 1.4, f, f < 0.35 ? [0.95, 0.65, 0.2, 1] : [0.5, 0.85, 0.5, 1]); }
-    this.bars.thinInstanceCount = n; this.bars.isVisible = n > 0;
-    if (n) { this.bars.thinInstanceBufferUpdated('matrix'); this.bars.thinInstanceBufferUpdated('color'); }
+    for (const s of sim.structs.values()) { const f = s.hp / sim.structHp(s); if (f < 0.995) bar(center(s.x), B.isGun(s.type) ? 2.75 * TALL[s.lvl - 1] : 2.9, center(s.z), 1.4, f, f < 0.35 ? [0.95, 0.65, 0.2, 1] : [0.5, 0.85, 0.5, 1]); }
+    if (!n) { this.barMats.fill(0, 0, 15); this.barMats[15] = 1; n = 1; }
+    this.bars.thinInstanceCount = n;
+    { this.bars.thinInstanceBufferUpdated('matrix'); this.bars.thinInstanceBufferUpdated('color'); }
   }
   enemyScreenPos(): { type: B.EnemyType; x: number; z: number }[] { return [...this.enemies].map(([id, v]) => ({ type: this.types.get(id)!, x: v.x, z: v.z })); }
 }

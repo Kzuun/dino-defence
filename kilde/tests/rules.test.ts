@@ -207,3 +207,13 @@ test('vanskelighetsgraden endrer fiender og skrap, og blir med i lagringen', () 
   const a = new Sim(1, 'lett'), b = new Sim(1, 'vanskelig'); assert.ok(a.scrap > b.scrap); assert.ok(a.spawn('raptor', 0).hp < b.spawn('raptor', 0).hp);
   b.enemies.clear(); assert.equal(Sim.load(JSON.parse(JSON.stringify(b.save()))).diff, 'vanskelig');
 });
+test('tast 1 til 3 legger tårnvåpenet hjem og gir ditt eget, og et løftet våpen følger tårnets nivå', () => {
+  const s = make(), p = P(s); s.request(1, 'place', { type: 'mg', x: 5, z: 5 }); const t = [...s.structs.values()][0]; stand(s, 5, 5);
+  s.request(1, 'detach', { id: t.id }); assert.equal(s.request(1, 'upgrade', { id: t.id }), ''); assert.equal(p.held!.lvl, 2);
+  assert.equal(s.request(1, 'slot', { slot: 2 }), 'Tom våpenplass'); assert.ok(p.held); assert.equal(s.request(1, 'slot', { slot: 0 }), ''); assert.equal(p.held, null); assert.ok(t.gun); assert.equal(s.gunId(p), 'rifle');
+});
+test('man kan løpe med alle våpen, litt saktere med tårnvåpen', () => {
+  const s = make(), p = P(s); s.request(1, 'place', { type: 'mg', x: 5, z: 5 }); const t = [...s.structs.values()][0]; stand(s, 5, 5); const walk = s.speed(p); p.input.sprint = true; const run = s.speed(p);
+  p.slots[1] = 'smg'; s.request(1, 'slot', { slot: 1 }); assert.equal(s.speed(p), run); s.request(1, 'detach', { id: t.id }); assert.ok(s.speed(p) > walk && s.speed(p) < run); p.input.sprint = false; assert.ok(s.speed(p) < walk);
+});
+test('hver av de første bølgene har minst tre slags fiender', () => { for (const w of B.WAVES.slice(0, 9)) assert.ok(new Set(w.map(g => g.type)).size >= 3); });
