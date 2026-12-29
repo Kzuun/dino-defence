@@ -73,6 +73,12 @@ export class Sfx {
       case 'hit': this.burst({ t: 0.05, f: 1800, g: 0.16, type: 'bandpass' }); break;
       case 'crit': this.tone({ t: 0.09, f: 1250, f2: 900, g: 0.12, type: 'triangle' }); break;
       case 'raptor': this.tone({ t: 0.32, f: 900 + Math.random() * 300, f2: 420, g: 0.16, type: 'sawtooth', vib: 90, ...p }); break;
+      case 'ptero': this.tone({ t: 0.4, f: 1500, f2: 800, g: 0.17, type: 'sawtooth', vib: 160, ...p }); break;
+      case 'digger': this.tone({ t: 0.45, f: 420, f2: 190, g: 0.2, type: 'sawtooth', vib: 40, ...p }); break;
+      case 'dug': this.burst({ t: 0.6, f: 500, f2: 90, g: 0.6, ...p }); break;
+      case 'stego': this.tone({ t: 0.8, f: 105, f2: 60, g: 0.38, type: 'sawtooth', vib: 10, ...p }); break;
+      case 'apato': this.tone({ t: 2, f: 95, f2: 42, g: 0.7, type: 'sawtooth', vib: 8, ...p }); break;
+      case 'clank': this.tone({ t: 0.07, f: 2100, f2: 1500, g: 0.09, type: 'triangle' }); break;
       case 'trike': this.tone({ t: 0.7, f: 130, f2: 75, g: 0.35, type: 'sawtooth', vib: 14, ...p }); break;
       case 'trex': this.tone({ t: 1.7, f: 170, f2: 48, g: 0.7, type: 'sawtooth', vib: 26, ...p }); this.burst({ t: 1.6, f: 700, f2: 160, g: 0.5, type: 'bandpass', ...p }); break;
       case 'structhit': this.burst({ t: 0.18, f: 700, g: 0.4, ...p }); this.tone({ t: 0.12, f: 180, f2: 90, g: 0.22, type: 'square', ...p }); break;

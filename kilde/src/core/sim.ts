@@ -13,7 +13,7 @@ export interface Struct {
 }
 export interface Enemy {
   id: number; type: B.EnemyType; x: number; z: number; yaw: number; hp: number; max: number;
-  cd: number; windup: number; hit: Target | null; moving: boolean; burn: number; burnBy: number; slow: number; off: number;
+  cd: number; windup: number; hit: Target | null; moving: boolean; burn: number; burnBy: number; slow: number; off: number; y: number; under: boolean; roost: number;
 }
 export interface Held { type: B.GunType; ammo: number; max: number; lvl: number; src: number }
 export interface Input {
@@ -45,6 +45,7 @@ export class Sim {
   phase: Phase = 'build';
   wave = 0; // fullførte bølger
   scrap = B.START_SCRAP;
+  diff: B.Difficulty = 'normal';
   coreHp = B.CORE_HP;
   time = 0;
   waveTime = 0;
@@ -60,7 +61,7 @@ export class Sim {
   private dirty = true;
   private rand: () => number;
 
-  constructor(seed = 1) { this.rand = rng(seed); }
+  constructor(seed = 1, diff: B.Difficulty = 'normal') { this.rand = rng(seed); this.diff = diff; this.scrap = Math.round(B.START_SCRAP * B.DIFFICULTY[diff].scrap); }
 
   private emit(t: string, data: object = {}) { this.events.push({ t, ...data }); }
   drain(): GameEvent[] { const e = this.events; this.events = []; return e; }
@@ -156,7 +157,7 @@ export class Sim {
     if (this.phase !== 'build' && this.phase !== 'wave') return 'Spillet er over';
     if (!inBuildArea(x, z)) return 'Utenfor byggeområdet';
     if (isCore(x, z) || this.grid.blocked(x, z) || this.cells.has(idx(x, z))) return 'Opptatt';
-    for (const e of this.enemies.values()) if (edgeDistance(e.x, e.z, x, z) < B.ENEMIES[e.type].r) return 'Fiende i veien';
+    for (const e of this.enemies.values()) if (!e.under && !B.ENEMIES[e.type].fly && edgeDistance(e.x, e.z, x, z) < B.ENEMIES[e.type].r) return 'Fiende i veien';
     for (const p of this.players.values()) if (!p.dead && edgeDistance(p.x, p.z, x, z) < B.PLAYER_R) return 'Du står i veien';
     if (this.scrap < B.STRUCTS[type].cost) return 'For lite skrap';
     return '';
@@ -246,7 +247,7 @@ export class Sim {
         if (!s || s.type !== 'gate') return 'Ikke en port';
         if (!near(s.x, s.z)) return 'For langt unna';
         if (s.open) {
-          for (const e of this.enemies.values()) if (edgeDistance(e.x, e.z, s.x, s.z) < B.ENEMIES[e.type].r) return 'En fiende står i porten';
+          for (const e of this.enemies.values()) if (!e.under && !B.ENEMIES[e.type].fly && edgeDistance(e.x, e.z, s.x, s.z) < B.ENEMIES[e.type].r) return 'En fiende står i porten';
           for (const q of this.players.values()) if (!q.dead && toCell(q.x) === s.x && toCell(q.z) === s.z) return 'Du står i porten';
         }
         s.open = !s.open; this.dirty = true;
@@ -315,9 +316,9 @@ export class Sim {
   }
   spawn(type: B.EnemyType, lane: number): Enemy {
     const l = LANES[lane][0], d = B.ENEMIES[type], j = () => (this.rand() - 0.5) * 5;
-    const max = d.hp * B.waveHp(this.wave);
+    const max = d.hp * B.waveHp(this.wave) * B.DIFFICULTY[this.diff].hp;
     const e: Enemy = { id: this.nextId++, type, x: l.x * B.CELL + j(), z: l.z * B.CELL + j(), yaw: Math.atan2(-l.x, -l.z), hp: max, max,
-      cd: 0.5, windup: 0, hit: null, moving: true, burn: 0, burnBy: 0, slow: 0, off: (this.rand() - 0.5) * 1.1 };
+      cd: 0.5, windup: 0, hit: null, moving: true, burn: 0, burnBy: 0, slow: 0, off: (this.rand() - 0.5) * 1.1, y: d.fly ?? 0, under: !!d.dig, roost: 0 };
     this.enemies.set(e.id, e);
     this.emit('spawn', { id: e.id, type });
     return e;
@@ -343,7 +344,7 @@ export class Sim {
 
   private endWave() {
     this.wave++;
-    const bonus = B.waveBonus(this.wave);
+    const bonus = Math.round(B.waveBonus(this.wave) * B.DIFFICULTY[this.diff].scrap);
     this.scrap += bonus;
     this.coreHp = Math.min(this.coreMax(), this.coreHp + 200);
     for (const p of this.players.values()) p.tp += B.WAVE_TP;
@@ -461,7 +462,7 @@ export class Sim {
     const seen = new Set([from.id]); let at = from; const path = [[from.x, 1.2, from.z]];
     while (n-- > 0) {
       let next: Enemy | undefined, best = 7;
-      for (const e of this.enemies.values()) { const d = Math.hypot(e.x - at.x, e.z - at.z) - B.ENEMIES[e.type].r; if (!seen.has(e.id) && d < best) { best = d; next = e; } }
+      for (const e of this.enemies.values()) { const d = Math.hypot(e.x - at.x, e.z - at.z) - B.ENEMIES[e.type].r; if (!seen.has(e.id) && !e.under && d < best) { best = d; next = e; } }
       if (!next) break;
       seen.add(next.id); at = next; path.push([at.x, 1.2, at.z]); this.damage(at, dmg, by, false, at.x, 1.2, at.z);
     }
@@ -471,10 +472,10 @@ export class Sim {
   ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, assist = 0, skip: Enemy[] = []): { d: number; e: Enemy | null; m: number } {
     let d = dy < -1e-4 ? Math.min(max, -oy / dy) : max, best: Enemy | null = null, m = 1;
     for (const e of this.enemies.values()) {
-      if (skip.length && skip.includes(e)) continue;
+      if (e.under || (skip.length && skip.includes(e))) continue;
       const s = Math.sin(e.yaw), c = Math.cos(e.yaw);
       for (const part of B.ENEMIES[e.type].parts) {
-        const lx = e.x + s * part.f - ox, ly = part.y - oy, lz = e.z + c * part.f - oz;
+        const lx = e.x + s * part.f - ox, ly = part.y + e.y - oy, lz = e.z + c * part.f - oz;
         const b = lx * dx + ly * dy + lz * dz, r = part.r + assist, q = lx * lx + ly * ly + lz * lz - b * b;
         if (b < 0 || q > r * r) continue;
         const t = b - Math.sqrt(r * r - q);
@@ -485,17 +486,18 @@ export class Sim {
   }
 
   // ---------- Skade ----------
-  damage(e: Enemy, amount: number, by: number, crit = false, x = e.x, y = 1.2, z = e.z) {
+  damage(e: Enemy, amount: number, by: number, crit = false, x = e.x, y = e.y + 1.2, z = e.z, heat = false) {
     if (!this.enemies.has(e.id)) return;
+    if (B.ENEMIES[e.type].armor && amount < 30 && !heat) amount *= 0.5;
     e.hp -= amount;
-    this.emit('hurt', { id: e.id, amount, crit, x, y, z, by });
+    this.emit('hurt', { id: e.id, amount, crit, x, y, z, by, armor: !!B.ENEMIES[e.type].armor && !heat });
     if (e.hp > 0) return;
     this.enemies.delete(e.id);
     const d = B.ENEMIES[e.type], p = this.players.get(by);
-    this.scrap += d.scrap * (this.team('salvage') ? 1.2 : 1);
+    this.scrap += d.scrap * (this.team('salvage') ? 1.2 : 1) * B.DIFFICULTY[this.diff].scrap;
     if (p) p.kills++;
     for (const q of this.players.values()) this.gainXp(q, d.xp);
-    this.emit('killed', { id: e.id, type: e.type, x: e.x, z: e.z, yaw: e.yaw, by });
+    this.emit('killed', { id: e.id, type: e.type, x: e.x, y: e.y, z: e.z, yaw: e.yaw, by });
   }
   private gainXp(p: Player, xp: number) {
     p.xp += xp;
@@ -514,10 +516,10 @@ export class Sim {
   private cone(x: number, z: number, yaw: number, range: number, dmg: number, by: number, burn: boolean, slow = 0, wide = 0.3) {
     for (const e of [...this.enemies.values()]) {
       const d = Math.hypot(e.x - x, e.z - z), r = B.ENEMIES[e.type].r;
-      if (d > range + r || (d > r + 0.8 && angleDiff(yaw, Math.atan2(e.x - x, e.z - z)) > wide + r / d)) continue;
+      if (e.under || d > range + r || (d > r + 0.8 && angleDiff(yaw, Math.atan2(e.x - x, e.z - z)) > wide + r / d)) continue;
       if (burn) { e.burn = 2.5; e.burnBy = by; }
       if (slow) e.slow = slow;
-      this.damage(e, dmg, by);
+      this.damage(e, dmg, by, false, e.x, e.y + 1.2, e.z, true);
     }
   }
   private shell(x: number, y: number, z: number, tx: number, ty: number, tz: number, dmg: number, splash: number, owner: number, v = 42, look = 'cannon') {
@@ -528,13 +530,13 @@ export class Sim {
   private tickShell(s: Shell, dt: number) {
     s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt; s.life -= dt;
     let boom = s.life <= 0 || s.y <= 0;
-    if (!boom) for (const e of this.enemies.values()) if (s.y < B.ENEMIES[e.type].height && Math.hypot(e.x - s.x, e.z - s.z) < B.ENEMIES[e.type].r) { boom = true; break; }
+    if (!boom) for (const e of this.enemies.values()) if (!e.under && s.y > e.y - 1 && s.y < e.y + B.ENEMIES[e.type].height && Math.hypot(e.x - s.x, e.z - s.z) < B.ENEMIES[e.type].r) { boom = true; break; }
     if (!boom) return;
     this.shells.delete(s.id);
     this.emit('boom', { x: s.x, y: Math.max(0.2, s.y), z: s.z, r: s.splash, look: s.look });
     for (const e of [...this.enemies.values()]) {
       const d = Math.hypot(e.x - s.x, e.z - s.z) - B.ENEMIES[e.type].r;
-      if (d < s.splash) this.damage(e, s.dmg * (1 - 0.6 * Math.max(0, d) / s.splash), s.owner);
+      if (d < s.splash && !e.under && Math.abs(e.y - Math.min(s.y, e.y + 1)) < s.splash) this.damage(e, s.dmg * (1 - 0.6 * Math.max(0, d) / s.splash), s.owner);
     }
   }
 
@@ -542,18 +544,20 @@ export class Sim {
   private tickTurret(s: Struct, dt: number) {
     s.cd -= dt; s.look -= dt;
     const def = B.STRUCTS[s.type], range = this.range(s), sx = center(s.x), sz = center(s.z);
+    const can = (o: Enemy) => !o.under && !(s.type === 'cannon' && B.ENEMIES[o.type].fly);
     let e = this.enemies.get(s.target);
-    if (s.look <= 0 || !e || Math.hypot(e.x - sx, e.z - sz) > range) {
+    if (s.look <= 0 || !e || !can(e) || Math.hypot(e.x - sx, e.z - sz) > range) {
       s.look = 0.25; e = undefined;
       let best = range;
       for (const o of this.enemies.values()) {
+        if (!can(o)) continue;
         const d = Math.hypot(o.x - sx, o.z - sz) - B.ENEMIES[o.type].r;
         if (d < best) { best = d; e = o; }
       }
       s.target = e?.id ?? 0;
     }
     if (!e) return;
-    const y = B.ENEMIES[e.type].height * 0.5;
+    const y = e.y + B.ENEMIES[e.type].height * 0.5;
     let tx = e.x, tz = e.z;
     if (s.type === 'cannon' && e.moving) {
       const t = Math.hypot(tx - sx, tz - sz) / 42;
@@ -567,10 +571,10 @@ export class Sim {
     const dmg = def.dmg! * B.LEVEL_DMG[s.lvl - 1] * (this.has(this.owner(s), 'tdmg') ? 1.2 : 1), n = this.volley(s);
     if (s.type === 'flame') { this.emit('tshot', { id: s.id, gun: s.type, ends: [[tx, y, tz]] }); this.cone(sx, sz, s.yaw, range, dmg * (n > 1 ? 1.5 : 1), 0, true, 0, n > 3 ? 1.2 : n > 1 ? 0.8 : 0.3); return; }
     // På nivå 5 fordeles de ekstra skuddene på flere fiender. Er det bare én, får den alle.
-    const more = n > 1 ? [...this.enemies.values()].filter(o => o !== e && Math.hypot(o.x - sx, o.z - sz) < range).sort((a, b) => Math.hypot(a.x - sx, a.z - sz) - Math.hypot(b.x - sx, b.z - sz)) : [];
+    const more = n > 1 ? [...this.enemies.values()].filter(o => o !== e && can(o) && Math.hypot(o.x - sx, o.z - sz) < range).sort((a, b) => Math.hypot(a.x - sx, a.z - sz) - Math.hypot(b.x - sx, b.z - sz)) : [];
     const ends: number[][] = [];
     for (let k = 0; k < n; k++) {
-      const o = k ? more[(k - 1) % (more.length || 1)] ?? e : e, oy = B.ENEMIES[o.type].height * 0.5, x = k ? o.x : tx, z = k ? o.z : tz, q = dmg * (k ? B.VOLLEY_DMG : 1);
+      const o = k ? more[(k - 1) % (more.length || 1)] ?? e : e, oy = o.y + B.ENEMIES[o.type].height * 0.5, x = k ? o.x : tx, z = k ? o.z : tz, q = dmg * (k ? B.VOLLEY_DMG : 1);
       ends.push([x, oy, z]);
       if (s.type === 'mg') this.damage(o, q, 0, false, o.x, oy, o.z);
       else this.shell(sx + Math.sin(s.yaw), 1.7, sz + Math.cos(s.yaw), x, oy * 0.5, z, q, def.splash!, 0);
@@ -580,9 +584,9 @@ export class Sim {
 
   // ---------- Fiender ----------
   private separate() {
-    const list = [...this.enemies.values()];
+    const list = [...this.enemies.values()].filter(e => !e.under);
     for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
-      const a = list[i], b = list[j], ra = B.ENEMIES[a.type].r, rb = B.ENEMIES[b.type].r, r = (ra + rb) * 0.85;
+      const a = list[i], b = list[j], ra = B.ENEMIES[a.type].r, rb = B.ENEMIES[b.type].r, r = (ra + rb) * 0.85; if ((a.y > 1) !== (b.y > 1)) continue;
       const dx = b.x - a.x, dz = b.z - a.z, q = dx * dx + dz * dz;
       if (q >= r * r) continue;
       const d = Math.sqrt(q) || 0.01, push = (r - d) * 0.25, wa = rb / (ra + rb), nx = dx / d || 1, nz = dz / d;
@@ -630,6 +634,8 @@ export class Sim {
       if (e.windup <= 0 && e.hit) this.strike(e, e.hit);
       return;
     }
+    if (d.fly) { this.tickFlyer(e, d, dt); return; }
+    if (e.under) { this.tickDigger(e, d, dt); return; }
     const cx = toCell(e.x), cz = toCell(e.z);
     let goal = this.choose(e), gx = 0, gz = 0;
     if (goal) { const p = this.pos(goal)!; gx = p.x; gz = p.z; }
@@ -664,8 +670,39 @@ export class Sim {
     e.x += Math.sin(e.yaw) * v; e.z += Math.cos(e.yaw) * v;
     this.pushOut(e, 0.6, (x, z) => !this.grid.blocked(x, z) && !this.closed(x, z) && !isCore(x, z));
   }
+  /** Flyr rett mot et tårn eller kjernen, uten å bry seg om murer. */
+  private tickFlyer(e: Enemy, d: B.EnemyDef, dt: number) {
+    let s = this.structs.get(e.roost);
+    if (e.roost >= 0 && !s) { // velg et nytt mål: et tårn i nærheten, eller kjernen
+      const guns = [...this.structs.values()].filter(o => B.isGun(o.type)).sort((a, b) => edgeDistance(e.x, e.z, a.x, a.z) - edgeDistance(e.x, e.z, b.x, b.z)).slice(0, 3);
+      s = this.rand() < 0.6 ? guns[Math.floor(this.rand() * guns.length)] : undefined; e.roost = s?.id ?? -1;
+    }
+    const t: Target = s ? { k: 'struct', id: s.id } : { k: 'core' }, p = this.pos(t)!, far = p.d(e), near = far < 7;
+    e.yaw = turn(e.yaw, Math.atan2(p.x - e.x, p.z - e.z), 4 * dt);
+    e.y += ((near ? 2.6 : d.fly!) - e.y) * Math.min(1, dt * 2.5);
+    if (far <= d.reach) {
+      e.moving = false;
+      if (e.cd <= 0) { e.cd = d.cd; e.windup = 0.3; e.hit = t; this.emit('attack', { id: e.id, type: e.type }); }
+      return;
+    }
+    e.moving = true; const v = d.speed * (e.slow > 0 ? 0.45 : 1) * dt; if (e.slow > 0) e.slow -= dt;
+    e.x += Math.sin(e.yaw) * v; e.z += Math.cos(e.yaw) * v;
+  }
+  /** Går under alt som er bygd, og kommer opp et fritt sted ved kjernen. */
+  private tickDigger(e: Enemy, d: B.EnemyDef, dt: number) {
+    e.yaw = turn(e.yaw, Math.atan2(-e.x, -e.z), 4 * dt); e.moving = true;
+    e.x += Math.sin(e.yaw) * d.speed * dt; e.z += Math.cos(e.yaw) * d.speed * dt;
+    const x = toCell(e.x), z = toCell(e.z), c = coreDistance(e.x, e.z);
+    if (c > 7 || ((this.cells.has(idx(x, z)) || this.grid.blocked(x, z)) && c > 1.2)) return;
+    e.under = false; e.windup = 0.7; e.hit = null; e.moving = false; this.emit('dug', { id: e.id, x: e.x, z: e.z });
+  }
   private strike(e: Enemy, t: Target) {
-    const d = B.ENEMIES[e.type], p = this.pos(t);
+    const d = { ...B.ENEMIES[e.type] }, p = this.pos(t); d.dmg *= B.DIFFICULTY[this.diff].dmg;
+    if (d.stomp && p) { // kjempen skader alt som står i nærheten
+      this.emit('stomp', { x: p.x, z: p.z, r: d.stomp });
+      for (const o of [...this.structs.values()]) if (!(t.k === 'struct' && t.id === o.id) && Math.hypot(center(o.x) - p.x, center(o.z) - p.z) < d.stomp) { o.hp -= d.dmg * 0.3; if (o.hp <= 0) this.removeStruct(o, true); }
+      for (const q of this.players.values()) if (!q.dead && !(t.k === 'player' && t.id === q.id) && Math.hypot(q.x - p.x, q.z - p.z) < d.stomp) this.hurtPlayer(q, d.dmg * 0.3, e);
+    }
     e.hit = null;
     if (!p) return;
     if (d.ranged) this.emit('eshot', { id: e.id, x: p.x, z: p.z, y: 1.2 });
@@ -679,7 +716,12 @@ export class Sim {
     } else {
       const q = this.players.get(t.id)!;
       if (d.ranged && this.rand() < 0.35) return; // bom
-      q.hp -= d.dmg * (d.boss ? 0.6 : 1); q.hurt = 0;
+      this.hurtPlayer(q, d.dmg * (d.boss ? 0.6 : 1), e);
+    }
+  }
+  private hurtPlayer(q: Player, dmg: number, e: Enemy) {
+    {
+      q.hp -= dmg; q.hurt = 0;
       this.emit('phit', { pid: q.id, x: e.x, z: e.z });
       if (q.hp <= 0) { q.hp = 0; this.dropGun(q); q.dead = B.RESPAWN * (this.has(q, 'medic') ? 0.5 : 1); q.input.repair = 0; this.emit('pdead', { pid: q.id }); }
     }
@@ -688,7 +730,7 @@ export class Sim {
   // ---------- Lagring ----------
   save() {
     return {
-      v: 2, wave: this.wave, scrap: Math.floor(this.scrap), coreHp: this.coreHp,
+      v: 2, diff: this.diff, wave: this.wave, scrap: Math.floor(this.scrap), coreHp: this.coreHp,
       // Våpen som bæres eller ligger på bakken lagres på tårnet sitt.
       structs: [...this.structs.values()].map(s => ({ type: s.type, x: s.x, z: s.z, hp: s.hp, lvl: s.lvl, owner: s.owner, open: s.open })),
       players: [...this.players.values()].map(p => ({ id: p.id, xp: p.xp, level: p.level, points: p.points, choices: p.choices, perks: p.perks, kills: p.kills, tech: p.tech, tp: p.tp, slots: p.slots, slot: p.slot })),
@@ -707,7 +749,7 @@ export class Sim {
     if (raw?.v !== 1 && raw?.v !== 2) throw new Error('Ukjent lagringsformat');
     const data: Save = raw.v === 1 ? Sim.upgrade(raw) : raw, sim = new Sim(data.wave + 1);
     for (const d of data.players) { Object.assign(sim.addPlayer(d.id), { ...d, perks: { ...d.perks }, choices: [...d.choices], tech: [...d.tech], slots: [...d.slots] }); }
-    sim.wave = data.wave; sim.scrap = data.scrap; sim.coreHp = data.coreHp;
+    sim.wave = data.wave; sim.scrap = data.scrap; sim.diff = data.diff ?? 'normal'; sim.coreHp = data.coreHp;
     for (const d of data.structs) { const s = sim.addStruct(d.type, d.x, d.z, d.owner); s.lvl = d.lvl; s.hp = d.hp; s.open = d.open; }
     for (const p of sim.players.values()) { p.hp = sim.maxHp(p); sim.rollPerks(p); }
     return sim;

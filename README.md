@@ -1,6 +1,6 @@
 # Dino Defence
 
-Forsvarsspill i 3D for nettleser. Versjon 0.2: én base, 25 bølger, 20 våpen og teknologitre. PC med mus og tastatur eller controller.
+Forsvarsspill i 3D for nettleser. Versjon 0.3: én base, 25 bølger, åtte fiendetyper, 20 våpen, teknologitre og tre vanskelighetsgrader. PC med mus og tastatur eller controller.
 
 **Spille:** dobbeltklikk `DinoDefence.html`. Alt ligger i den ene filen, og spillet trenger ikke nett.
 

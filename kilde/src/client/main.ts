@@ -11,6 +11,8 @@ import { emptyInput, Sim, type Save, type Struct } from '../core/sim.ts';
 import { Hud, type MenuButton } from './hud.ts';
 import { Input, type Action } from './input.ts';
 import { Sfx } from './sfx.ts';
+import { QUALITY, type Quality } from './look.ts';
+import { setPost } from './post.ts';
 import { setTwist, View } from './view.ts';
 
 const ME = 1, STEP = 1 / 60, SAVE_KEY = 'dinodefence.save', SET_KEY = 'dinodefence.settings';
@@ -19,11 +21,10 @@ const store = {
   set(k: string, v: unknown) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* privat modus */ } },
   del(k: string) { try { localStorage.removeItem(k); } catch { /* privat modus */ } },
 };
-const settings = Object.assign({ mouse: 1, pad: 1, volume: 0.6, invert: false, help: true, low: matchMedia('(pointer: coarse)').matches }, store.get<object>(SET_KEY) ?? {});
+const settings = Object.assign({ mouse: 1, pad: 1, volume: 0.6, invert: false, help: true, fps: false, quality: 'auto' as 'auto' | Quality, auto: (matchMedia('(pointer: coarse)').matches ? 'middels' : 'hoy') as Quality, diff: 'normal' as B.Difficulty }, store.get<object>(SET_KEY) ?? {});
 
 const canvas = document.getElementById('c') as HTMLCanvasElement;
 const engine = new Engine(canvas, true, { stencil: false, powerPreference: 'high-performance' });
-engine.setHardwareScalingLevel(settings.low ? 1 : 1 / Math.min(devicePixelRatio || 1, 1.5));
 const scene = new Scene(engine); scene.useRightHandedSystem = true; scene.skipPointerMovePicking = true; scene.autoClear = true;
 const camera = new FreeCamera('kamera', new Vector3(0, 14, 24), scene); camera.minZ = 0.15; camera.maxZ = 320; camera.fov = 0.95;
 
@@ -31,7 +32,19 @@ let sim = fresh();
 let state: 'menu' | 'play' | 'pause' = 'menu';
 let checkpoint: Save | null = null;
 const input = new Input(canvas, () => state === 'play');
-const hud = new Hud(input), sfx = new Sfx(), view = new View(scene, () => sim, sfx, settings.low);
+const hud = new Hud(input), sfx = new Sfx(), view = new View(scene, () => sim, sfx);
+const quality = (): Quality => (settings.quality === 'auto' ? settings.auto : settings.quality);
+function applyQuality() { const q = quality(); engine.setHardwareScalingLevel(1 / Math.min(devicePixelRatio || 1, QUALITY[q].dpr)); setPost(scene, camera, q); view.setQuality(q); slowT = 0; warm = 3; }
+let slowT = 0, warm = 3, fpsT = 0, fpsN = 0, fpsMin = 0;
+/** Teller bilder i sekundet. På «Automatisk» senkes kvaliteten når spillet går tregt over tid. */
+function pace(ms: number) {
+  fpsT += ms; fpsN++; fpsMin = Math.max(fpsMin, ms); if (fpsT < 1000) return;
+  const fps = fpsN * 1000 / fpsT; $fps.textContent = settings.fps ? `${Math.round(fps)} bilder/s · ${QUALITY[quality()].name}` : ''; fpsT = fpsN = fpsMin = 0;
+  if (document.hidden || (warm -= 1) > 0) return;
+  slowT = fps < 42 ? slowT + 1 : Math.max(0, slowT - 0.5);
+  if (settings.quality === 'auto' && slowT >= 4 && settings.auto !== 'lav') { settings.auto = settings.auto === 'hoy' ? 'middels' : 'lav'; store.set(SET_KEY, settings); applyQuality(); if (state === 'play') hud.toast(`Grafikken er senket til ${QUALITY[settings.auto].name.toLowerCase()} for jevnere bilde`); }
+}
+const $fps = document.getElementById('fps')!;
 sfx.setVolume(settings.volume);
 view.damageText = (x, y, z, n, c) => hud.number(x, y, z, n, c);
 
@@ -41,7 +54,7 @@ const cursor = { x: innerWidth / 2, y: innerHeight / 2 };
 let cell: { x: number; z: number } | null = null;
 let prev = { x: 0, y: 0, z: -8 }, acc = 0, dirtySave = false, saveT = 0;
 
-function fresh() { const s = new Sim((Math.random() * 1e9) | 0); s.addPlayer(ME); return s; }
+function fresh(diff = settings.diff) { const s = new Sim((Math.random() * 1e9) | 0, diff); s.addPlayer(ME); return s; }
 const me = () => sim.players.get(ME)!;
 const save = () => { if (sim.phase === 'build') { store.set(SAVE_KEY, sim.save()); dirtySave = false; } };
 
@@ -76,23 +89,29 @@ function mainMenu() {
   const data = store.get<Save>(SAVE_KEY), coarse = matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
   const b: MenuButton[] = [];
   if (data) b.push({ text: `Fortsett fra bølge ${data.wave + 1}`, main: true, run: () => { try { begin(Sim.load(data), false); } catch { store.del(SAVE_KEY); mainMenu(); } } });
-  b.push({ text: 'Nytt spill', main: !data, run: () => (data ? confirmNew() : begin(fresh(), true)) }, { text: 'Styring', run: () => info(mainMenu) }, { text: 'Innstillinger', run: () => options(mainMenu) }, { text: 'Hent lagret fil', run: importSave });
+  b.push({ text: 'Nytt spill', main: !data, run: () => newGame(!!data) }, { text: 'Styring', run: () => info(mainMenu) }, { text: 'Innstillinger', run: () => options(mainMenu) }, { text: 'Hent lagret fil', run: importSave });
   // Bare på nettsiden: samme spill som zip, til bruk uten nett.
   if (location.protocol.startsWith('http')) b.push({ text: 'Last ned til PC', run: () => { const a = document.createElement('a'); a.href = 'DinoDefence.zip'; a.download = 'DinoDefence.zip'; a.click(); } });
   hud.menu(`<h1>Dino Defence</h1><p>Bygg tårn rundt kjernen og hold ut ${B.WAVES.length} bølger. Lås opp nye våpen underveis, eller ta våpenet av et tårn og bruk det selv.${coarse ? '<br><br>Denne versjonen er laget for PC. Med controller kan du også prøve den her. Berøringsstyring kommer.' : ''}</p>`, b);
 }
-const confirmNew = () => hud.menu('<h2>Starte på nytt?</h2><p>Basen du har lagret blir overskrevet når du starter et nytt spill.</p>', [{ text: 'Start nytt spill', run: () => begin(fresh(), true) }, { text: 'Behold basen', main: true, run: mainMenu }]);
+function newGame(replaces: boolean) {
+  const start = (d: B.Difficulty) => () => { settings.diff = d; store.set(SET_KEY, settings); begin(fresh(d), true); };
+  hud.menu(`<h2>Hvor vanskelig skal det være?</h2><p>${replaces ? 'Basen du har lagret blir overskrevet. ' : ''}Du kan endre dette underveis i innstillingene.</p>`, [...(Object.keys(B.DIFFICULTY) as B.Difficulty[]).map(d => ({ text: `<b>${B.DIFFICULTY[d].name}</b><small>${B.DIFFICULTY[d].text}</small>`, html: true, main: d === settings.diff, run: start(d) })), { text: 'Tilbake', run: mainMenu }]);
+}
 const info = (back: () => void) => hud.menu(`<h2>Styring</h2>${CONTROLS}`, [{ text: 'Tilbake', main: true, run: back }]);
-function options(back: () => void) {
+function options(back: () => void, inGame = false) {
+  const select = (id: string, t: string, v: string, o: string[][]) => `<label>${t}<select id="${id}">${o.map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
   const range = (id: string, t: string, v: number, min: number, max: number) => `<label>${t}<input type="range" id="${id}" min="${min}" max="${max}" step="0.05" value="${v}"></label>`;
   hud.menu(`<h2>Innstillinger</h2>${range('o-volume', 'Lydstyrke', settings.volume, 0, 1)}${range('o-mouse', 'Musefølsomhet', settings.mouse, 0.2, 3)}${range('o-pad', 'Spakfølsomhet', settings.pad, 0.3, 2)}
-    <label>Snu opp og ned<input type="checkbox" id="o-invert" ${settings.invert ? 'checked' : ''}></label><label>Enklere grafikk (gjelder etter omstart)<input type="checkbox" id="o-low" ${settings.low ? 'checked' : ''}></label><br>`, [{ text: 'Tilbake', main: true, run: back }]);
-  for (const k of ['volume', 'mouse', 'pad', 'invert', 'low'] as const) { const el = document.getElementById('o-' + k) as HTMLInputElement; el.oninput = () => { (settings as any)[k] = el.type === 'checkbox' ? el.checked : +el.value; store.set(SET_KEY, settings); sfx.setVolume(settings.volume); }; }
+    <label>Snu opp og ned<input type="checkbox" id="o-invert" ${settings.invert ? 'checked' : ''}></label>${select('o-quality', 'Grafikk', settings.quality, [['auto', `Automatisk (nå ${QUALITY[settings.auto].name.toLowerCase()})`], ...Object.entries(QUALITY).map(([k, q]) => [k, q.name])])}<label>Vis bilder i sekundet<input type="checkbox" id="o-fps" ${settings.fps ? 'checked' : ''}></label>${inGame ? select('o-diff', 'Vanskelighetsgrad', sim.diff, Object.entries(B.DIFFICULTY).map(([k, d]) => [k, d.name])) : ''}<br>`, [{ text: 'Tilbake', main: true, run: back }]);
+  for (const k of ['volume', 'mouse', 'pad', 'invert', 'fps'] as const) { const el = document.getElementById('o-' + k) as HTMLInputElement; el.oninput = () => { (settings as any)[k] = el.type === 'checkbox' ? el.checked : +el.value; store.set(SET_KEY, settings); sfx.setVolume(settings.volume); }; }
+  const gq = document.getElementById('o-quality') as HTMLSelectElement; gq.onchange = () => { settings.quality = gq.value as any; if (gq.value === 'auto') settings.auto = 'hoy'; store.set(SET_KEY, settings); applyQuality(); };
+  const gd = document.getElementById('o-diff') as HTMLSelectElement | null; if (gd) gd.onchange = () => { sim.diff = settings.diff = gd.value as B.Difficulty; store.set(SET_KEY, settings); save(); };
 }
 function pause() {
   if (state !== 'play') return;
   state = 'pause'; input.unlock(); sfx.suspend(true);
-  hud.menu(`<h2>Pause</h2><p>${sim.phase === 'build' ? 'Basen er lagret.' : 'Går du til hovedmenyen nå, starter denne bølgen på nytt neste gang.'}</p>`, [{ text: 'Fortsett', main: true, run: play }, { text: 'Styring', run: () => info(again) }, { text: 'Innstillinger', run: () => options(again) }, { text: 'Lagre til fil', run: exportSave }, { text: 'Hovedmeny', run: mainMenu }]);
+  hud.menu(`<h2>Pause</h2><p>${sim.phase === 'build' ? 'Basen er lagret.' : 'Går du til hovedmenyen nå, starter denne bølgen på nytt neste gang.'}</p>`, [{ text: 'Fortsett', main: true, run: play }, { text: 'Styring', run: () => info(again) }, { text: 'Innstillinger', run: () => options(again, true) }, { text: 'Lagre til fil', run: exportSave }, { text: 'Hovedmeny', run: mainMenu }]);
   save();
 }
 const again = () => { state = 'play'; pause(); };
@@ -118,7 +137,7 @@ function lost() {
 }
 function won() {
   state = 'pause'; input.unlock(); store.del(SAVE_KEY); const p = me();
-  hud.menu(`<h1>Basen holdt</h1><p>Alle ${B.WAVES.length} bølgene er slått. Du nådde nivå ${p.level} og felte ${p.kills} fiender selv.</p>`, [{ text: 'Spill igjen', main: true, run: () => begin(fresh(), true) }, { text: 'Hovedmeny', run: mainMenu }]);
+  hud.menu(`<h1>Basen holdt</h1><p>Alle ${B.WAVES.length} bølgene er slått. Du nådde nivå ${p.level} og felte ${p.kills} fiender selv.</p>`, [{ text: 'Spill igjen', main: true, run: () => newGame(false) }, { text: 'Hovedmeny', run: mainMenu }]);
 }
 function exportSave() {
   const data = sim.phase === 'build' ? sim.save() : checkpoint; if (!data) return;
@@ -228,7 +247,8 @@ function control(dt: number) {
       else if (t?.type === 'gate') go(t.open ? 'Lukk porten' : 'Åpne porten', 'toggle', t.id);
       else if (t?.gun) go(`${p.held ? 'Bytt til' : 'Ta'} ${name}`, 'detach', t.id);
       else if (t) go('Sett våpenet tilbake', 'attach', t.id);
-      const u = nearest(() => true);
+      // Tårn og porter går foran murer, så man ikke bruker skrap på feil ting.
+      const u = nearest(o => o.type !== 'wall' && o.lvl < B.MAX_LEVEL) ?? nearest(o => o.lvl < B.MAX_LEVEL);
       if (u && u.lvl < B.MAX_LEVEL) {
         prompts.push(['upgrade', `Oppgrader ${B.STRUCTS[u.type].name.toLowerCase()} til nivå ${u.lvl + 1} for ${sim.upgradeCost(u)}${u.lvl === B.MAX_LEVEL - 1 && B.isGun(u.type) ? ': flere skudd om gangen' : ''}`]);
         if (input.hit('upgrade')) act('upgrade', { id: u.id });
@@ -307,9 +327,11 @@ function frame(dt: number) {
   if (live && dirtySave && (saveT += dt) > 2) { saveT = 0; save(); }
   input.end();
 }
-view.load(f => hud.loading(f)).then(() => {
-  mainMenu();
-  engine.runRenderLoop(() => { frame(Math.min(engine.getDeltaTime() / 1000, 0.1)); scene.render(); });
+view.load(f => hud.loading(f)).then(async () => {
+  applyQuality(); camera.position.set(0, 9, 26); camera.setTarget(new Vector3(0, 2, 0)); view.warm(true);
+  for (const t = performance.now(); performance.now() - t < 6000;) { scene.render(); if (scene.isReady()) break; await new Promise(r => setTimeout(r, 30)); }
+  view.warm(false); mainMenu();
+  engine.runRenderLoop(() => { pace(engine.getDeltaTime()); frame(Math.min(engine.getDeltaTime() / 1000, 0.1)); scene.render(); });
 }).catch(e => { console.error(e); document.getElementById('load')!.textContent = 'Spillet kunne ikke lastes. Prøv å oppdatere siden, eller bruk en nyere nettleser.'; });
 
-if (DEV) Object.assign(window, { game: { get sim() { return sim; }, view, input, engine, scene, camera, begin, fresh, emptyInput, look: (y: number, p: number) => { yaw = buildYaw = y; pitch = p; }, setBuild, setTwist, tree, get state() { return state; } } });
+if (DEV) Object.assign(window, { game: { get sim() { return sim; }, view, input, engine, scene, camera, begin, fresh, emptyInput, settings, applyQuality, look: (y: number, p: number) => { yaw = buildYaw = y; pitch = p; }, setBuild, setTwist, tree, get state() { return state; } } });

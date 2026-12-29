@@ -60,6 +60,9 @@ label{display:flex;justify-content:space-between;align-items:center;gap:20px;pad
 #gun .slots{display:flex;gap:6px;justify-content:flex-end;margin-top:5px}#gun em{font-style:normal;font-size:12px;padding:2px 7px;border-radius:5px;background:var(--panel);color:var(--dim)}#gun em.on{color:var(--ink);background:var(--amber);text-shadow:none;font-weight:700}
 @media(max-height:640px){#help{top:54px;padding:7px 10px}#help div{font-size:12px;padding:0}#help .step{font-size:12px}#help .key{font-size:11px;padding:0 5px}}
 @media(max-width:900px){.slot{width:88px}.slot small{display:none}#next{width:190px}}
+.btns button small{display:block;font-weight:500;font-size:13px;opacity:.8}select{font:inherit;color:var(--text);background:#22332e;border:1px solid var(--line);border-radius:7px;padding:6px 10px;width:230px}
+#next .new{color:var(--text);margin-top:7px;padding-top:6px;border-top:1px solid var(--line)}#next .new b{color:var(--amber)}#fps{position:fixed;right:18px;bottom:2px;font-size:12px;pointer-events:none;text-shadow:0 1px 2px #000}
+@media(max-width:1240px){#hud:has(#build:not(.hide)) #me{bottom:140px}}
 </style>
 </head>
 <body>
@@ -80,7 +83,7 @@ label{display:flex;justify-content:space-between;align-items:center;gap:20px;pad
  <div id="dead" class="hide"><b>Du er nede</b><span></span></div>
  <div id="nums"></div>
 </div>
-<div id="menu"><div class="card"><h1>Dino Defence</h1><p id="load">Laster …</p></div></div>
+<div id="fps"></div><div id="menu"><div class="card"><h1>Dino Defence</h1><p id="load">Laster …</p></div></div>
 <script>/*APP*/</script>
 </body>
 </html>

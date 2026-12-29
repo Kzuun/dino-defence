@@ -7,3 +7,6 @@ for (const [k, rs] of Object.entries(results)) { console.log(`# ${k}: ` + rs.map
 test('en god og en vanlig spiller vinner med få tap', () => assert.ok([...results.god, ...results.vanlig].every(r => r.won && r.lost <= 2)));
 test('en slurvete spiller får en rolig start og kommer i mål til slutt', () => assert.ok(results.slurvete.every(r => r.won && (!r.first || r.first >= 15)), JSON.stringify(results.slurvete.map(r => [r.won, r.first, r.lost]))));
 test('man vinner ikke uten å bygge', () => assert.ok(results.ubygd.every(r => !r.won)));
+test('vanskelig er tydelig tøffere enn normal, men en god spiller klarer det', () => {
+  const r = play(SKILLS.god, 1, 6, 'vanskelig'), s = play(SKILLS.slurvete, 1, 2, 'vanskelig'); assert.ok(r.won && r.lost > 0, `${r.won} ${r.lost}`); assert.ok(!s.won);
+});

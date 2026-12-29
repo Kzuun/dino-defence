@@ -8,7 +8,8 @@ import type { Action, Input } from './input.ts';
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
 export interface MenuButton { text: string; html?: boolean; main?: boolean; run: () => void }
-const PLURAL: Record<B.EnemyType, string> = { raptor: 'raptorer', raider: 'inntrengere', trike: 'triceratopser', trex: 'T-rexer' };
+const PLURAL: Record<B.EnemyType, string> = { raptor: 'raptorer', raider: 'inntrengere', trike: 'triceratopser', trex: 'T-rexer', ptero: 'flygeøgler', digger: 'gravere', stego: 'stegosauruser', apato: 'langhalser' };
+const firstWave = (t: B.EnemyType) => B.WAVES.findIndex(w => w.some(g => g.type === t));
 
 export class Hud {
   private cache = new Map<string, string>();
@@ -66,7 +67,7 @@ export class Hud {
     this.set('wave', sim.phase === 'wave' ? `Bølge ${sim.wave + 1} av ${total}` : `Byggetid`);
     this.set('corehp', `Kjerne ${Math.ceil(sim.coreHp)}`); this.width('core', sim.coreHp / sim.coreMax());
     this.set('status', sim.phase === 'wave' ? `${left} ${left === 1 ? 'fiende' : 'fiender'} igjen` : `${sim.wave} av ${total} bølger klart`);
-    const next = sim.phase === 'build' ? `<h4>Neste: bølge ${sim.wave + 1}</h4>` + sim.nextWave().map(g => `<div>${g.n} ${g.n === 1 ? B.ENEMIES[g.type].name : PLURAL[g.type]} fra ${B.LANE_NAMES[g.lane]}</div>`).join('') + `<div class="go">${this.key('start')}Start bølgen</div>` : '';
+    const next = sim.phase === 'build' ? `<h4>Neste: bølge ${sim.wave + 1}</h4>` + sim.nextWave().map(g => `<div>${g.n} ${g.n === 1 ? B.ENEMIES[g.type].name : PLURAL[g.type]} fra ${B.LANE_NAMES[g.lane]}</div>`).join('') + [...new Set(sim.nextWave().map(g => g.type))].filter(t => B.ENEMIES[t].hint && firstWave(t) === sim.wave).map(t => `<div class="new"><b>Ny: ${B.ENEMIES[t].name}</b> ${B.ENEMIES[t].hint}</div>`).join('') + `<div class="go">${this.key('start')}Start bølgen</div>` : '';
     this.set('next', next); $('next').classList.toggle('hide', !next);
     const max = sim.maxHp(p);
     this.set('hpn', `${Math.ceil(p.hp)} / ${max}`); this.width('hp', p.hp / max); this.width('xp', p.xp / B.xpNeeded(p.level));
@@ -103,7 +104,7 @@ export class Hud {
     c.fillStyle = '#7fe3f5'; c.fillRect(-2.4 * k, -2.4 * k, 4.8 * k, 4.8 * k);
     for (const s of sim.structs.values()) { c.fillStyle = !B.isGun(s.type) ? '#d9c7a0' : s.gun ? '#f0a63c' : '#8b8f90'; c.fillRect((-s.x * 2 - 2) * k, (-s.z * 2 - 2) * k, 2 * k, 2 * k); }
     if (sim.phase === 'build') { const t = 5 + Math.sin(performance.now() / 250) * 2; for (const l of new Set(sim.nextWave().map(g => g.lane))) dot(LANES[l][0].x * 1.75, LANES[l][0].z * 1.75, t + 3, '#ee6a4d'); }
-    for (const e of sim.enemies.values()) dot(e.x, e.z, e.type === 'trex' ? 9 : e.type === 'trike' ? 7 : 4.5, '#ff5b3d');
+    for (const e of sim.enemies.values()) dot(e.x, e.z, B.ENEMIES[e.type].boss ? 9 : B.ENEMIES[e.type].r > 1 ? 7 : 4.5, e.under ? '#c99a5a' : B.ENEMIES[e.type].fly ? '#ffb03d' : '#ff5b3d');
     c.translate(-p.x * k, -p.z * k); c.rotate(-yaw); c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, -9); c.lineTo(7, 7); c.lineTo(-7, 7); c.fill(); c.restore();
   }
 

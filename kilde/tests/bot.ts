@@ -39,8 +39,8 @@ function learn(sim: Sim, order: string[]) {
   if (best) { sim.request(1, 'equip', { gun: best.gun as GunId, slot: 1 }); sim.request(1, 'slot', { slot: 1 }); }
 }
 const ORDER = ['tdmg', 'fort', 'smg', 'trange', 'assault', 'mag', 'reload', 'core', 'lmg', 'tcheap', 'salvage', 'minigun', 'tvolley', 'autorep', 'thorns', 'medic', 'shotgun', 'revolver', 'hunter', 'crossbow', 'grenade', 'laser', 'autoshotgun', 'sniper', 'rocket', 'dragon', 'frost', 'tesla', 'cluster', 'railgun', 'plasma'];
-export function play(skill: Skill, seed: number, retries = 0) {
-  let sim = new Sim(seed); sim.addPlayer(1);
+export function play(skill: Skill, seed: number, retries = 0, diff: B.Difficulty = 'normal') {
+  let sim = new Sim(seed, diff); sim.addPlayer(1);
   const log: string[] = []; let lost = 0, first = 0, r = seed * 7919 % 1000 / 1000, target = 0;
   const rnd = () => (r = (r * 9301 + 0.49297) % 1);
   while (true) {

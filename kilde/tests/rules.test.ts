@@ -184,3 +184,26 @@ test('lagring fra versjon 0.1 kan åpnes', () => {
   const t = Sim.load({ v: 1, wave: 3, scrap: 90, coreHp: 800, structs: [{ type: 'gate', x: 5, z: 5, hp: 200, lvl: 1, owner: 1 }], players: [{ id: 1, xp: 5, level: 4, points: 0, choices: [], perks: { dmg: 1, tdmg: 2 }, kills: 9 }] } as any), p = P(t);
   assert.deepEqual(p.perks, { dmg: 1 }); assert.equal(p.points, 2); assert.equal(p.choices.length, 3); assert.equal(p.tp, 9); assert.deepEqual(Sim.load(JSON.parse(JSON.stringify(t.save()))).save(), t.save());
 });
+test('flygeøgler flyr over murer, og kanoner treffer dem ikke', () => {
+  const s = make(); for (let x = -8; x <= 7; x++) for (let z = -8; z <= 7; z++) if (x === -8 || x === 7 || z === -8 || z === 7) s.request(1, 'place', { type: 'wall', x, z });
+  P(s).x = P(s).z = 50; const e = s.spawn('ptero', 0); e.roost = -1; run(s, 16); assert.ok(s.coreHp < 1000); assert.ok([...s.structs.values()].every(w => w.hp === s.structHp(w)));
+  const t = make(); t.request(1, 'place', { type: 'cannon', x: 5, z: 5 }); const f = t.spawn('ptero', 0); f.x = f.z = 18; P(t).x = -40; f.roost = -1; f.hp = f.max = 1e5; run(t, 3); assert.equal(f.hp, 1e5);
+  t.request(1, 'place', { type: 'mg', x: 5, z: 7 }); run(t, 3); assert.ok(f.hp < 1e5);
+});
+test('gravere går under murene, kan ikke skades der, og kommer opp ved kjernen', () => {
+  const s = make(); for (let x = -8; x <= 7; x++) for (let z = -8; z <= 7; z++) if (x === -8 || x === 7 || z === -8 || z === 7) s.request(1, 'place', { type: 'wall', x, z });
+  s.request(1, 'place', { type: 'mg', x: 6, z: 0 }); P(s).x = P(s).z = 50; const e = s.spawn('digger', 0); e.hp = e.max = 1e4; let up = 0;
+  for (let i = 0; i < 60 * 30 && !up; i++) { s.tick(1 / 60); if (e.under) assert.equal(e.hp, 1e4); else up = Math.hypot(e.x, e.z); }
+  assert.ok(up > 0 && up < 18, String(up)); run(s, 10); assert.ok(e.hp < 1e4); assert.ok(s.coreHp < 1000);
+});
+test('panser halverer små kuler, men ikke tunge skudd og ild', () => {
+  const s = make(), e = s.spawn('stego', 0), hp = e.hp; s.damage(e, 10, 1); assert.equal(e.hp, hp - 5); s.damage(e, 50, 1); assert.equal(e.hp, hp - 55); s.damage(e, 10, 1, false, 0, 0, 0, true); assert.equal(e.hp, hp - 65);
+});
+test('langhalsen skader flere bygg i ett tramp', () => {
+  const s = make(); for (const x of [4, 5, 6]) s.request(1, 'place', { type: 'wall', x, z: -8 }); P(s).x = 50; const e = s.spawn('apato', 0), ws = [...s.structs.values()]; e.x = center(5); e.z = center(-8) - 4;
+  (s as any).strike(e, { k: 'struct', id: ws[1].id }); assert.ok(ws.every(w => w.hp < s.structHp(w) || !s.structs.has(w.id)));
+});
+test('vanskelighetsgraden endrer fiender og skrap, og blir med i lagringen', () => {
+  const a = new Sim(1, 'lett'), b = new Sim(1, 'vanskelig'); assert.ok(a.scrap > b.scrap); assert.ok(a.spawn('raptor', 0).hp < b.spawn('raptor', 0).hp);
+  b.enemies.clear(); assert.equal(Sim.load(JSON.parse(JSON.stringify(b.save()))).diff, 'vanskelig');
+});

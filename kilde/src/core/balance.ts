@@ -8,7 +8,7 @@ export const CORE_HP = 1000;
 
 export type GunType = 'mg' | 'cannon' | 'flame';
 export type StructType = 'wall' | 'gate' | GunType;
-export type EnemyType = 'raptor' | 'raider' | 'trike' | 'trex';
+export type EnemyType = 'raptor' | 'raider' | 'trike' | 'trex' | 'ptero' | 'digger' | 'stego' | 'apato';
 
 export interface StructDef {
   name: string; info: string; cost: number; hp: number;
@@ -47,7 +47,7 @@ export const WEAPONS: Record<GunType, WeaponDef> = {
 export interface Part { f: number; y: number; r: number; m: number }
 export interface EnemyDef {
   name: string; hp: number; speed: number; dmg: number; cd: number; reach: number; r: number;
-  aggro: number; scrap: number; xp: number; ranged?: boolean; boss?: boolean; height: number; parts: Part[];
+  aggro: number; scrap: number; xp: number; ranged?: boolean; boss?: boolean; fly?: number; dig?: boolean; armor?: boolean; stomp?: number; hint?: string; height: number; parts: Part[];
 }
 export const ENEMIES: Record<EnemyType, EnemyDef> = {
   raptor: { name: 'Raptor', hp: 48, speed: 5.4, dmg: 8, cd: 1, reach: 1.3, r: 0.7, aggro: 9, scrap: 3, xp: 6, height: 2,
@@ -58,6 +58,14 @@ export const ENEMIES: Record<EnemyType, EnemyDef> = {
     parts: [{ f: -0.6, y: 1.6, r: 1.2, m: 1.25 }, { f: 1.6, y: 1.6, r: 1, m: 0.5 }] },
   trex: { name: 'T-rex', hp: 1900, speed: 3, dmg: 95, cd: 1.7, reach: 3, r: 1.8, aggro: 11, scrap: 90, xp: 150, boss: true, height: 5.4,
     parts: [{ f: 0, y: 2.6, r: 1.5, m: 1 }, { f: 2.9, y: 4.2, r: 1, m: 1.75 }] },
+  ptero: { name: 'Flygeøgle', hp: 62, speed: 6.4, dmg: 12, cd: 1.5, reach: 1.6, r: 0.8, aggro: 0, scrap: 5, xp: 10, height: 1.2, fly: 4.2, hint: 'Flyr over murene. Kanoner treffer den ikke.',
+    parts: [{ f: 0, y: 0, r: 0.75, m: 1 }, { f: 0.9, y: 0.2, r: 0.4, m: 2 }] },
+  digger: { name: 'Graver', hp: 130, speed: 3.6, dmg: 20, cd: 1.1, reach: 1.5, r: 0.8, aggro: 7, scrap: 7, xp: 13, height: 2.4, dig: true, hint: 'Graver seg under murene og kommer opp ved kjernen.',
+    parts: [{ f: -0.3, y: 1.1, r: 0.75, m: 1 }, { f: 1.4, y: 1.9, r: 0.45, m: 2 }] },
+  stego: { name: 'Stegosaurus', hp: 560, speed: 2.1, dmg: 45, cd: 1.7, reach: 2.2, r: 1.4, aggro: 0, scrap: 20, xp: 36, height: 3.4, armor: true, hint: 'Pansret. Små kuler gjør halv skade, tunge våpen og ild virker.',
+    parts: [{ f: -0.5, y: 1.5, r: 1.3, m: 1 }, { f: 2, y: 1, r: 0.5, m: 2 }] },
+  apato: { name: 'Langhals', hp: 2300, speed: 1.7, dmg: 95, cd: 2.6, reach: 3.4, r: 2, aggro: 0, scrap: 130, xp: 200, boss: true, height: 4.4, stomp: 3.5, hint: 'Kjempe som tramper på alt rundt seg.',
+    parts: [{ f: 0, y: 2, r: 1.8, m: 1 }, { f: 3.6, y: 2.8, r: 0.9, m: 1 }, { f: 6, y: 3.4, r: 0.7, m: 1.75 }] },
 };
 
 export interface Group { type: EnemyType; n: number; lane: number; at: number; gap: number }
@@ -71,26 +79,26 @@ export const WAVES: Group[][] = [
   [g('raptor', 8, 0, 0, 1.8), g('raider', 2, 0, 8, 3)],
   [g('raptor', 10, 1, 0, 1.7), g('raider', 3, 0, 8, 3)],
   [g('raptor', 10, 0, 0, 1.6), g('trike', 1, 0, 6, 1)],
-  [g('raptor', 12, 1, 0, 1.6), g('raider', 5, 0, 6, 2.5)],
-  [g('trike', 2, 0, 0, 10), g('raptor', 13, 0, 4, 1.5)],
-  [g('raptor', 15, 2, 0, 1.4), g('raider', 6, 0, 6, 2.4)],
-  [g('trike', 3, 1, 0, 8), g('raptor', 12, 1, 4, 1.4), g('raider', 5, 0, 8, 2.4)],
+  [g('raptor', 12, 1, 0, 1.6), g('ptero', 3, 0, 6, 3)],
+  [g('trike', 2, 0, 0, 10), g('raptor', 11, 0, 4, 1.6), g('raider', 4, 1, 8, 2.5)],
+  [g('raptor', 13, 2, 0, 1.5), g('digger', 3, 0, 6, 4)],
+  [g('trike', 3, 1, 0, 8), g('raptor', 10, 1, 4, 1.5), g('ptero', 5, 0, 8, 2.4)],
   [g('raptor', 12, 0, 0, 1.5), g('trex', 1, 0, 12, 1)],
-  [g('raptor', 18, 2, 0, 1.2), g('raider', 7, 1, 6, 2.2)],
-  [g('trike', 4, 1, 0, 7), g('raptor', 16, 0, 5, 1.3)],
-  [g('raider', 12, 2, 0, 2), g('raptor', 18, 0, 5, 1.2)],
-  [g('trike', 5, 0, 0, 6), g('raptor', 18, 1, 4, 1.2), g('raider', 5, 2, 8, 2.2)],
+  [g('raptor', 16, 2, 0, 1.3), g('stego', 2, 1, 4, 9), g('raider', 5, 1, 8, 2.4)],
+  [g('trike', 3, 1, 0, 8), g('raptor', 14, 0, 5, 1.4), g('digger', 5, 2, 8, 3)],
+  [g('raider', 10, 2, 0, 2.1), g('raptor', 14, 0, 5, 1.3), g('ptero', 8, 1, 8, 1.8)],
+  [g('stego', 4, 0, 0, 7), g('raptor', 17, 1, 4, 1.2), g('raider', 5, 2, 8, 2.2)],
   [g('raptor', 20, 0, 0, 1.2), g('trex', 1, 1, 10, 1), g('raider', 8, 1, 6, 2)],
-  [g('raptor', 28, 2, 0, 0.9), g('trike', 5, 0, 6, 5.5)],
-  [g('raider', 16, 2, 0, 1.6), g('trike', 5, 1, 4, 5.5), g('raptor', 16, 0, 8, 1.1)],
-  [g('trike', 8, 0, 0, 4.5), g('raptor', 24, 1, 4, 1), g('raider', 9, 2, 8, 1.9)],
-  [g('raptor', 38, 2, 0, 0.8), g('raider', 14, 1, 4, 1.7), g('trike', 4, 0, 6, 5)],
-  [g('raptor', 24, 0, 0, 1), g('trex', 1, 0, 8, 1), g('trex', 1, 2, 24, 1), g('raider', 10, 1, 6, 1.8)],
-  [g('trike', 11, 1, 0, 4), g('raptor', 30, 0, 4, 0.9)],
-  [g('raider', 26, 2, 0, 1.3), g('raptor', 34, 1, 5, 0.8), g('trike', 5, 0, 8, 5)],
-  [g('raptor', 50, 0, 0, 0.6), g('trike', 9, 2, 5, 4.5), g('raider', 12, 1, 8, 1.8)],
-  [g('trike', 10, 0, 0, 4), g('raptor', 40, 2, 4, 0.8), g('raider', 18, 1, 6, 1.5), g('trex', 1, 1, 24, 1)],
-  [g('trike', 7, 1, 0, 6), g('trex', 1, 0, 6, 1), g('raptor', 44, 0, 8, 1), g('raider', 14, 2, 8, 2), g('trex', 1, 2, 28, 1), g('trex', 1, 1, 48, 1)],
+  [g('raptor', 24, 2, 0, 1), g('trike', 4, 0, 6, 6), g('digger', 7, 1, 10, 2.5)],
+  [g('raider', 14, 2, 0, 1.8), g('stego', 4, 1, 4, 6), g('ptero', 12, 0, 8, 1.6)],
+  [g('trike', 6, 0, 0, 5), g('raptor', 22, 1, 4, 1.1), g('digger', 8, 2, 8, 2.4)],
+  [g('raptor', 38, 2, 0, 0.8), g('raider', 12, 1, 4, 1.8), g('stego', 4, 0, 6, 5.5)],
+  [g('raptor', 24, 0, 0, 1), g('apato', 1, 0, 8, 1), g('ptero', 10, 2, 10, 1.8), g('raider', 9, 1, 6, 1.9)],
+  [g('trike', 8, 1, 0, 4.5), g('raptor', 26, 0, 4, 1), g('digger', 10, 2, 8, 2)],
+  [g('raider', 22, 2, 0, 1.5), g('raptor', 26, 1, 5, 1), g('stego', 6, 0, 8, 5)],
+  [g('raptor', 40, 0, 0, 0.8), g('trike', 6, 2, 5, 5), g('ptero', 20, 1, 8, 1.2)],
+  [g('stego', 6, 0, 0, 5), g('raptor', 34, 2, 4, 0.9), g('raider', 14, 1, 6, 1.7), g('digger', 8, 0, 14, 2), g('trex', 1, 1, 24, 1)],
+  [g('trike', 5, 1, 0, 7), g('trex', 1, 0, 6, 1), g('raptor', 22, 0, 8, 1.8), g('raider', 8, 2, 8, 2.8), g('ptero', 5, 1, 14, 3), g('trex', 1, 2, 30, 1), g('apato', 1, 0, 60, 1)],
 ];
 /** Rolig start, brattere mot slutten når tårn og våpen er blitt sterke. */
 export const waveHp = (wave: number) => 1 + 0.03 * wave + 0.0068 * wave * wave;
@@ -121,6 +129,12 @@ export const PERKS: Record<PerkKey, { name: string; text: string }> = {
   regen: { name: 'Seiglivet', text: 'Livet fylles 40 % raskere' },
 };
 export const PERK_MAX = 4;
+export type Difficulty = 'lett' | 'normal' | 'vanskelig';
+export const DIFFICULTY: Record<Difficulty, { name: string; text: string; hp: number; dmg: number; scrap: number }> = {
+  lett: { name: 'Lett', text: 'Svakere fiender og mer skrap', hp: 0.75, dmg: 0.7, scrap: 1.25 },
+  normal: { name: 'Normal', text: 'Rolig start, tøft mot slutten', hp: 1, dmg: 1, scrap: 1 },
+  vanskelig: { name: 'Vanskelig', text: 'Seige fiender som slår hardt, og mindre skrap', hp: 1.7, dmg: 1.5, scrap: 0.8 },
+};
 export const xpNeeded = (level: number) => 45 + 28 * (level - 1);
 /** Skrap du får med deg når du prøver en tapt bølge på nytt. */
 export const retryBonus = (wave: number) => 60 + 15 * wave;
