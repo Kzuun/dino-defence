@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Dino Defence</title>
+<!-- Inneholder Babylon.js (Apache 2.0) samt modeller fra Quaternius og KayKit (CC0). Se lisenser.txt. -->
+<meta name="description" content="Forsvar basen mot dinosaurer.">
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E🦖%3C/text%3E%3C/svg%3E">
+<style>
+:root{--ink:#14201d;--panel:rgba(16,27,25,.78);--line:rgba(214,236,226,.16);--text:#eef5ef;--dim:#a9bdb3;--amber:#f0a63c;--cyan:#7fe3f5;--red:#ee6a4d;--green:#86d387}
+*{box-sizing:border-box;margin:0}html,body{height:100%;overflow:hidden;background:#14201d;color:var(--text);font:500 15px/1.35 "Segoe UI",system-ui,-apple-system,Roboto,sans-serif;user-select:none;-webkit-user-select:none}
+canvas#c{position:fixed;inset:0;width:100%;height:100%;outline:0;touch-action:none}
+#hud{position:fixed;inset:0;pointer-events:none;font-variant-numeric:tabular-nums;text-shadow:0 1px 2px rgba(0,0,0,.45)}
+.hide{display:none!important}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px}
+#top{position:absolute;top:16px;left:50%;transform:translateX(-50%);width:min(430px,44vw);text-align:center}
+#top .row{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:5px}
+#top b{font-size:18px}.bar{height:12px;border-radius:6px;background:rgba(10,18,17,.7);overflow:hidden;border:1px solid var(--line)}.bar i{display:block;height:100%;width:100%;background:var(--cyan);transition:width .15s}
+#status{margin-top:7px;color:var(--text)}
+#scrap{position:absolute;top:16px;left:18px;font-size:26px;font-weight:700}#scrap small{font-size:14px;font-weight:500;color:var(--dim);margin-left:6px}
+#map{position:absolute;top:14px;right:16px;width:168px;height:168px;border-radius:50%;border:2px solid var(--line);background:rgba(16,27,25,.7)}
+#next{position:absolute;top:190px;right:16px;width:230px;padding:10px 12px;text-align:left}#next h4{font-size:14px;margin-bottom:4px}#next div{color:var(--dim);font-size:14px}#next .go{color:var(--text);margin-top:7px}
+#me{position:absolute;left:18px;bottom:18px;width:250px}#me .bar{height:16px}#hp{background:var(--green)!important}#me .xp{height:6px;margin-top:6px}#xp{background:var(--amber)!important}
+#me .row{display:flex;justify-content:space-between;margin-bottom:4px}#lvl{color:var(--amber);margin-top:6px}
+#help{position:absolute;left:18px;top:62px;width:262px;padding:10px 12px}#help h4{font-size:14px;margin:0 0 5px}#help div+h4{margin-top:10px}#help div{font-size:13px;padding:2px 0}#help .key{font-size:12px;margin-right:8px}#help .off{color:var(--dim);margin-top:6px}
+#help .step{display:flex;gap:8px;color:var(--dim);font-size:14px}#help .step i{font-style:normal;font-weight:700;width:14px}#help .step .key{margin:0 2px}#help .step.now{color:var(--text);font-weight:600}#help .step.now i{color:var(--amber)}#help .step.done{color:var(--green)}
+#buildbtn{position:absolute;left:50%;bottom:22px;transform:translateX(-50%);padding:9px 18px 9px 11px;font-size:18px;font-weight:600}#buildbtn .key{font-size:17px;padding:3px 10px}
+#gun{position:absolute;right:20px;bottom:18px;text-align:right}#gun b{display:block;font-size:34px;line-height:1.05}#gun span{color:var(--dim)}#gun.low b{color:var(--red)}
+#cross{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px}#cross i{position:absolute;background:#fff;box-shadow:0 0 2px #000}
+#cross i:nth-child(1){left:12px;top:0;width:2px;height:8px}#cross i:nth-child(2){left:12px;bottom:0;width:2px;height:8px}#cross i:nth-child(3){top:12px;left:0;height:2px;width:8px}#cross i:nth-child(4){top:12px;right:0;height:2px;width:8px}#cross.on i{background:var(--red)}
+#cursor{position:absolute;width:18px;height:18px;margin:-9px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 3px #000}
+#prompt{position:absolute;left:50%;top:60%;transform:translateX(-50%);display:flex;flex-direction:column;gap:6px;align-items:center}
+.key{display:inline-block;min-width:24px;padding:1px 7px;margin-right:7px;border-radius:5px;background:#eef5ef;color:var(--ink);font-weight:700;font-size:13px;text-align:center;text-shadow:none}
+#prompt div{padding:5px 12px 5px 7px;border-radius:8px;background:var(--panel)}
+#build{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);display:flex;gap:8px}
+.slot{width:128px;padding:8px 9px;border-radius:9px;background:var(--panel);border:2px solid transparent}.slot b{display:block;font-size:14px}.slot .c{color:var(--amber);font-weight:700}.slot small{color:var(--dim);display:block;font-size:12px;line-height:1.2;margin-top:2px;min-height:29px}.slot.on{border-color:var(--amber);background:rgba(40,52,44,.92)}.slot.poor{opacity:.55}
+#buildtip{position:absolute;left:50%;bottom:132px;transform:translateX(-50%);padding:6px 12px;border-radius:8px;background:var(--panel);white-space:nowrap}#buildtip.bad{color:#ffb5a3}
+#msg{position:absolute;left:50%;top:21%;transform:translateX(-50%);text-align:center;transition:opacity .4s;opacity:0}#msg b{display:block;font-size:38px;line-height:1.1}#msg span{font-size:17px}
+#toast{position:absolute;left:50%;top:70%;transform:translateX(-50%);padding:6px 13px;border-radius:8px;background:rgba(110,34,22,.88);opacity:0;transition:opacity .25s}
+.dmg{position:absolute;font-weight:700;font-size:16px;will-change:transform}.dmg.crit{color:#ffe07a;font-size:22px}
+#hurt{position:absolute;inset:0;box-shadow:inset 0 0 130px 30px rgba(196,40,20,.75);opacity:0}
+#dead{position:absolute;inset:0;display:grid;place-content:center;text-align:center;background:rgba(20,12,10,.45);font-size:19px}#dead b{font-size:36px}
+#menu{position:fixed;inset:0;display:grid;place-items:center;background:rgba(14,24,22,.42);overflow:auto;padding:20px}
+.card{width:min(600px,94vw);padding:28px 30px;background:rgba(17,29,26,.94);border:1px solid var(--line);border-radius:14px}
+.card h1{font-size:44px;line-height:1;letter-spacing:-.5px;margin-bottom:10px}.card h2{font-size:28px;margin-bottom:8px}.card p{color:var(--dim);margin-bottom:16px;font-size:16px}
+button{font:inherit;font-weight:600;color:var(--text);background:rgba(214,236,226,.1);border:1px solid var(--line);border-radius:9px;padding:11px 18px;cursor:pointer;text-align:left}button:hover,button:focus-visible,button.sel{border-color:var(--amber);background:rgba(240,166,60,.2);outline:0}button.main{background:var(--amber);color:var(--ink);border-color:var(--amber)}button.main:hover,button.main.sel,button.main:focus-visible{background:#ffc063;outline:3px solid rgba(255,255,255,.65)}
+.btns{display:flex;flex-wrap:wrap;gap:10px}.perks{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.perks button{padding:18px 16px;min-height:130px}.perks b{display:block;font-size:18px;color:var(--amber);margin-bottom:6px}
+table{width:100%;border-collapse:collapse;margin:4px 0 18px}td,th{padding:4px 8px 4px 0;text-align:left;font-size:14px;border-bottom:1px solid var(--line)}th{color:var(--dim);font-weight:500}
+label{display:flex;justify-content:space-between;align-items:center;gap:20px;padding:7px 0}input[type=range]{width:230px;accent-color:var(--amber)}input[type=checkbox]{width:20px;height:20px;accent-color:var(--amber)}
+@media(max-height:640px){#help{top:54px;padding:7px 10px}#help div{font-size:12px;padding:0}#help .step{font-size:12px}#help .key{font-size:11px;padding:0 5px}}
+@media(max-width:900px){.slot{width:88px}.slot small{display:none}#next{width:190px}}
+</style>
+</head>
+<body>
+<canvas id="c" tabindex="0"></canvas>
+<div id="hud" class="hide">
+ <div id="hurt"></div>
+ <div id="scrap"><span>0</span><small>skrap</small></div>
+ <div id="top"><div class="row"><b id="wave"></b><span id="corehp"></span></div><div class="bar"><i id="core"></i></div><div id="status"></div></div>
+ <canvas id="map" width="336" height="336"></canvas>
+ <div id="next" class="panel"></div>
+ <div id="cross"><i></i><i></i><i></i><i></i></div><div id="cursor" class="hide"></div>
+ <div id="prompt"></div>
+ <div id="me"><div id="lvl"></div><div class="row"><span>Liv</span><span id="hpn"></span></div><div class="bar"><i id="hp"></i></div><div class="bar xp"><i id="xp"></i></div></div>
+ <div id="gun"><b></b><span></span></div>
+ <div id="help" class="panel"></div><div id="buildbtn" class="panel"></div>
+ <div id="buildtip" class="hide"></div><div id="build" class="hide"></div>
+ <div id="msg"><b></b><span></span></div><div id="toast"></div>
+ <div id="dead" class="hide"><b>Du er nede</b><span></span></div>
+ <div id="nums"></div>
+</div>
+<div id="menu"><div class="card"><h1>Dino Defence</h1><p id="load">Laster …</p></div></div>
+<script>/*APP*/</script>
+</body>
+</html>
