@@ -28,7 +28,7 @@ const parts = {
     await stand(p, 9, 9); const z0 = 9; await p.keyboard.down('w'); await played(p, 0.7); await p.keyboard.up('w'); assert.ok(await S(p, z => Math.abs(game.sim.players.get(1).z - z) > 0.8, z0), 'skal gå');
     await S(p, () => { const s = [...game.sim.structs.values()][0], q = game.sim.players.get(1); q.x = s.x * 2 + 1; q.z = s.z * 2 + 3; }); await tick(p);
     await p.keyboard.press('e'); await until(p, () => game.sim.players.get(1).held); await tick(p); await p.screenshot({ path: '/tmp/shots/våpen.png' });
-    await p.mouse.down(); await played(p, 0.6); await p.mouse.up(); assert.ok(await S(p, () => game.sim.players.get(1).held.ammo < 180), 'skal skyte');
+    await p.mouse.down(); await played(p, 0.6); await p.mouse.up(); assert.ok(await S(p, () => game.sim.players.get(1).held.ammo < 200), 'skal skyte');
     await p.keyboard.press('e'); await until(p, () => !game.sim.players.get(1).held);
     await p.keyboard.press('g'); await until(p, () => game.sim.phase === 'wave'); await until(p, () => game.sim.enemies.size > 0);
     await p.keyboard.press('Escape'); await S(p, () => document.exitPointerLock()); await until(p, () => game.state === 'pause'); return p;
@@ -42,21 +42,35 @@ const parts = {
   },
   async 'nivåvalg og seier'() {
     const p = await open(); await p.click('text=Nytt spill'); await S(p, () => { for (let i = 0; i < 14; i++) game.sim.damage(game.sim.spawn('raptor', 0), 9999, 1); }); await tick(p);
-    await p.keyboard.press('t'); await p.waitForSelector('.perks button'); await p.screenshot({ path: '/tmp/shots/valg.png' }); await p.click('.perks button'); await until(p, () => game.state === 'play');
-    assert.equal(await S(p, () => Object.keys(game.sim.players.get(1).perks).length), 1);
-    await S(p, () => { game.sim.wave = 9; game.sim.startWave(); game.sim.queue = []; }); await p.waitForSelector('text=Basen holdt', { timeout: 20000 }); return p;
+    await p.keyboard.press('t'); await p.waitForSelector('[data-perk]'); await p.screenshot({ path: '/tmp/shots/valg.png' }); while (await p.$('[data-perk]')) await p.click('[data-perk]'); await p.keyboard.press('t'); await until(p, () => game.state === 'play');
+    assert.ok(await S(p, () => Object.keys(game.sim.players.get(1).perks).length >= 1 && !game.sim.players.get(1).points));
+    await S(p, () => { game.sim.wave = 24; game.sim.startWave(); game.sim.queue = []; }); await p.waitForSelector('text=Basen holdt', { timeout: 20000 }); return p;
   },
   async controller() {
-    const p = await open(true), press = async i => { await S(p, i => { PAD.buttons[i].value = 1; }, i); await p.waitForTimeout(450); await S(p, i => { PAD.buttons[i].value = 0; }, i); await p.waitForTimeout(300); };
+    const p = await open(true), frames = () => S(p, () => new Promise(r => { let n = 0; const o = game.scene.onAfterRenderObservable.add(() => { if (++n === 3) { o.remove(); r(); } }); })), press = async i => { await S(p, i => { PAD.buttons[i].value = 1; }, i); await frames(); await S(p, i => { PAD.buttons[i].value = 0; }, i); await frames(); };
     await press(0); await until(p, () => game.state === 'play'); await press(3); await press(0); await until(p, () => game.sim.structs.size === 1); await press(3);
     assert.ok((await p.textContent('#next')).includes('▲')); assert.match(await p.textContent('#help'), /YBygg murer/); assert.match(await p.textContent('#buildbtn'), /YBygg/);
     await S(p, () => { const s = [...game.sim.structs.values()][0], q = game.sim.players.get(1); q.x = s.x * 2 + 1; q.z = s.z * 2 + 3; }); await tick(p); await press(2); await until(p, () => game.sim.players.get(1).held);
     await stand(p, 9, 9); await S(p, () => { PAD.axes[0] = 1; }); const x = 9; await played(p, 0.6); await S(p, () => { PAD.axes[0] = 0; }); assert.ok(await S(p, x => game.sim.players.get(1).x > x + 0.5, x), 'høyre spak skal gå mot høyre (øst når man ser nordover)');
-    await S(p, () => { PAD.buttons[7].value = 1; }); await played(p, 0.6); await S(p, () => { PAD.buttons[7].value = 0; }); assert.ok(await S(p, () => game.sim.players.get(1).held.ammo < 180)); await press(12); await until(p, () => game.sim.phase === 'wave'); await press(9); await until(p, () => game.state === 'pause'); return p;
+    await S(p, () => { PAD.buttons[7].value = 1; }); await played(p, 0.6); await S(p, () => { PAD.buttons[7].value = 0; }); assert.ok(await S(p, () => game.sim.players.get(1).held.ammo < 200)); await press(12); await until(p, () => game.sim.phase === 'wave'); await S(p, () => { game.sim.players.get(1).tp = 5; }); await press(1); await press(14); await p.waitForSelector('.tech'); await press(12); await p.waitForTimeout(100);
+    for (let i = 0; i < 12 && !(await p.$('[data-tech=smg].sel')); i++) { const d = await S(p, () => { const a = document.querySelector('.sel').getBoundingClientRect(), b = document.querySelector('[data-tech=smg]').getBoundingClientRect(); return b.y > a.y + 20 ? 13 : b.y < a.y - 20 ? 12 : b.x > a.x ? 15 : 14; }); await press(d); }
+    await press(0); await until(p, () => game.sim.players.get(1).tech.includes('smg')); await press(1); await until(p, () => game.state === 'play'); await press(13); await until(p, () => game.sim.players.get(1).slot === 1);
+    await press(9); await until(p, () => game.state === 'pause'); return p;
   },
-  async 'full bølge 10, ressursbruk'() {
+  async 'teknologi, porter og oppgradering til fots'() {
+    const p = await open(); await p.click('text=Nytt spill'); await S(p, () => { const s = game.sim, q = s.players.get(1); s.scrap = 5000; q.tp = 9; q.level = 5; s.request(1, 'place', { type: 'gate', x: 3, z: -6 }); s.request(1, 'place', { type: 'mg', x: 7, z: -6 }); q.x = 7; q.z = -9; }); await tick(p);
+    await p.waitForSelector('text=Åpne porten'); await p.keyboard.press('e'); await until(p, () => game.sim.structAt(3, -6).open); await p.waitForSelector('text=Lukk porten'); await p.keyboard.press('u'); await until(p, () => game.sim.structAt(3, -6).lvl === 2);
+    await stand(p, 15, -8.5); for (let l = 2; l <= 5; l++) { await p.waitForSelector(`text=Oppgrader maskingevær til nivå ${l}`); await p.keyboard.press('u'); await until(p, l => game.sim.structAt(7, -6).lvl === l, l); }
+    await p.keyboard.press('t'); await p.waitForSelector('.tech'); await p.click('[data-tech=smg]'); await p.click('[data-tech=assault]'); await until(p, () => game.sim.players.get(1).tech.length === 2); await p.click('[data-tech=railgun]'); assert.equal(await S(p, () => game.sim.players.get(1).tech.length), 2);
+    await p.click('[data-slot="0"]'); await p.click('[data-tech=assault]'); assert.deepEqual(await S(p, () => game.sim.players.get(1).slots), ['assault', 'smg', 'rifle']); await p.click('text=Tilbake til spillet'); await until(p, () => game.state === 'play');
+    await p.keyboard.press('2'); await until(p, () => game.sim.players.get(1).slot === 1); assert.match(await p.textContent('#gun'), /Maskinpistol/);
+    // Våpenet skal peke dit skuddet går, også når man ser seg rundt.
+    for (const yaw of [0, 1.2, -2.4]) { await S(p, y => game.look(y, -0.05), yaw); await played(p, 0.7); const d = await S(p, () => { const v = game.view, g = v.playerGun, a = v.aimAt, w = Math.atan2(a.x - g.position.x, a.z - g.position.z); return Math.abs(Math.atan2(Math.sin(g.rotation.y - w), Math.cos(g.rotation.y - w))); }); assert.ok(d < 0.08, 'våpenet peker feil: ' + d); }
+    return p;
+  },
+  async 'full siste bølge, ressursbruk'() {
     const p = await open(); await p.click('text=Nytt spill');
-    const r = await S(p, async () => { const g = game, s = g.sim; s.coreHp = 1e6; s.wave = 9; for (const [t, n] of [['raptor', 34], ['raider', 14], ['trike', 8], ['trex', 2]]) for (let i = 0; i < n; i++) { const e = s.spawn(t, 0); e.x = (i % 10) * 3 - 14; e.z = -18 - Math.floor(i / 10) * 4; }
+    const r = await S(p, async () => { const g = game, s = g.sim; s.coreHp = 1e6; s.wave = 24; for (const [t, n] of [['raptor', 34], ['raider', 14], ['trike', 8], ['trex', 2]]) for (let i = 0; i < n; i++) { const e = s.spawn(t, 0); e.x = (i % 10) * 3 - 14; e.z = -18 - Math.floor(i / 10) * 4; }
       for (let i = 0; i < 25; i++) s.request(1, 'place', { type: 'wall', x: i % 13 - 6, z: -5 - Math.floor(i / 13) }); s.players.get(1).z = 8;
       await new Promise(r => setTimeout(r, 3000)); let sim = 0; const t = performance.now(); for (let i = 0; i < 120; i++) s.tick(1 / 60); sim = (performance.now() - t) / 120;
       const c = g.engine._drawCalls; const calls = await new Promise(r => { let a; g.scene.onBeforeRenderObservable.addOnce(() => { a = c.current; g.scene.onAfterRenderObservable.addOnce(() => r(c.current - a)); }); });

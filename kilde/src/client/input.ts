@@ -1,5 +1,5 @@
 /** Samler mus, tastatur og controller til ett sett handlinger, og husker hva som ble brukt sist. */
-export type Action = 'fire' | 'aim' | 'jump' | 'sprint' | 'reload' | 'interact' | 'repair' | 'drop' | 'build' | 'start' | 'perk' | 'pause' | 'help'
+export type Action = 'fire' | 'aim' | 'jump' | 'sprint' | 'reload' | 'interact' | 'repair' | 'drop' | 'build' | 'start' | 'perk' | 'pause' | 'help' | 'swap'
   | 'place' | 'cancel' | 'upgrade' | 'sell' | 'next' | 'prev' | 'up' | 'down' | 'left' | 'right' | 'ok';
 const KEYS: Record<string, Action[]> = {
   Space: ['jump'], ShiftLeft: ['sprint'], ShiftRight: ['sprint'], KeyR: ['reload'], KeyE: ['interact'], KeyF: ['repair'], KeyQ: ['drop'],
@@ -10,7 +10,7 @@ const MOUSE: Record<number, Action[]> = { 0: ['fire', 'place'], 2: ['aim'] };
 /** Standardoppsett: 0 A, 1 B, 2 X, 3 Y, 4 LB, 5 RB, 6 LT, 7 RT, 8 visning, 9 meny, 10 venstre spak, 12-15 styrekryss */
 const PAD: Record<number, Action[]> = {
   0: ['jump', 'place', 'ok'], 1: ['drop', 'cancel'], 2: ['interact'], 3: ['build'], 4: ['repair', 'prev'], 5: ['reload', 'next'], 6: ['aim'], 7: ['fire'],
-  8: ['help'], 9: ['pause'], 10: ['sprint'], 12: ['start', 'up'], 13: ['sell', 'down'], 14: ['perk', 'left'], 15: ['upgrade', 'right'],
+  8: ['help'], 9: ['pause'], 10: ['sprint'], 12: ['start', 'up'], 13: ['sell', 'down', 'swap'], 14: ['perk', 'left'], 15: ['upgrade', 'right'],
 };
 const LABEL: Record<'kb' | 'pad', Partial<Record<Action, string>>> = {
   kb: { interact: 'E', repair: 'F', drop: 'Q', build: 'B', start: 'G', perk: 'T', upgrade: 'U', sell: 'X', reload: 'R', place: 'Venstreklikk', cancel: 'B', help: 'H' },

@@ -5,12 +5,13 @@ import { Matrix, Vector3 } from '@babylonjs/core/Maths/math.vector';
 import { Color3 } from '@babylonjs/core/Maths/math.color';
 import '@babylonjs/core/Culling/ray';
 import * as B from '../core/balance.ts';
-import { center, edgeDistance, idx, isCore, toCell } from '../core/grid.ts';
+import { center, edgeDistance, isCore, toCell } from '../core/grid.ts';
+import { SLOTS, techById, type Tech } from '../core/arsenal.ts';
 import { emptyInput, Sim, type Save, type Struct } from '../core/sim.ts';
 import { Hud, type MenuButton } from './hud.ts';
 import { Input, type Action } from './input.ts';
 import { Sfx } from './sfx.ts';
-import { View } from './view.ts';
+import { setTwist, View } from './view.ts';
 
 const ME = 1, STEP = 1 / 60, SAVE_KEY = 'dinodefence.save', SET_KEY = 'dinodefence.settings';
 const store = {
@@ -62,11 +63,13 @@ const CONTROLS = `<table><tr><th>Handling</th><th>Mus og tastatur</th><th>Contro
 <tr><td>Velg mur, port eller tårn</td><td>1 til 5, eller musehjulet</td><td>LB og RB</td></tr>
 <tr><td>Sett ned (hold for mur)</td><td>Venstreklikk</td><td>A</td></tr>
 <tr><td>Snu kameraet i byggemodus</td><td>Hold høyre museknapp</td><td>Høyre spak</td></tr>
-<tr><td>Ta av eller sette på våpen</td><td>E ved tårnet</td><td>X ved tårnet</td></tr>
+<tr><td>Ta av eller sette på tårnvåpen, åpne port</td><td>E</td><td>X</td></tr>
+<tr><td>Bytt våpen</td><td>1 til 3, eller musehjulet</td><td>Styrekryss ned</td></tr>
+<tr><td>Oppgrader det du står ved</td><td>U</td><td>Styrekryss høyre</td></tr>
 <tr><td>Reparer</td><td>Hold F</td><td>Hold LB</td></tr>
-<tr><td>Oppgrader, selg (byggemodus)</td><td>U, X</td><td>Styrekryss høyre, ned</td></tr>
-<tr><td>Slipp våpen, lad om</td><td>Q, R</td><td>B, RB</td></tr>
-<tr><td>Start bølgen, velg oppgradering</td><td>G, T</td><td>Styrekryss opp, venstre</td></tr>
+<tr><td>Selg (byggemodus)</td><td>X</td><td>Styrekryss ned</td></tr>
+<tr><td>Slipp tårnvåpen, lad om</td><td>Q, R</td><td>B, RB</td></tr>
+<tr><td>Start bølgen, teknologi og våpen</td><td>G, T</td><td>Styrekryss opp, venstre</td></tr>
 <tr><td>Vis eller skjul tastene, pause</td><td>H, Esc</td><td>View, Meny</td></tr></table>`;
 function mainMenu() {
   state = 'menu'; hud.show(false); input.unlock();
@@ -76,7 +79,7 @@ function mainMenu() {
   b.push({ text: 'Nytt spill', main: !data, run: () => (data ? confirmNew() : begin(fresh(), true)) }, { text: 'Styring', run: () => info(mainMenu) }, { text: 'Innstillinger', run: () => options(mainMenu) }, { text: 'Hent lagret fil', run: importSave });
   // Bare på nettsiden: samme spill som zip, til bruk uten nett.
   if (location.protocol.startsWith('http')) b.push({ text: 'Last ned til PC', run: () => { const a = document.createElement('a'); a.href = 'DinoDefence.zip'; a.download = 'DinoDefence.zip'; a.click(); } });
-  hud.menu(`<h1>Dino Defence</h1><p>Bygg tårn rundt kjernen og hold ut ti bølger. Trenger du mer ildkraft, tar du våpenet av tårnet og bruker det selv.${coarse ? '<br><br>Denne versjonen er laget for PC. Med controller kan du også prøve den her. Berøringsstyring kommer.' : ''}</p>`, b);
+  hud.menu(`<h1>Dino Defence</h1><p>Bygg tårn rundt kjernen og hold ut ${B.WAVES.length} bølger. Lås opp nye våpen underveis, eller ta våpenet av et tårn og bruk det selv.${coarse ? '<br><br>Denne versjonen er laget for PC. Med controller kan du også prøve den her. Berøringsstyring kommer.' : ''}</p>`, b);
 }
 const confirmNew = () => hud.menu('<h2>Starte på nytt?</h2><p>Basen du har lagret blir overskrevet når du starter et nytt spill.</p>', [{ text: 'Start nytt spill', run: () => begin(fresh(), true) }, { text: 'Behold basen', main: true, run: mainMenu }]);
 const info = (back: () => void) => hud.menu(`<h2>Styring</h2>${CONTROLS}`, [{ text: 'Tilbake', main: true, run: back }]);
@@ -93,18 +96,29 @@ function pause() {
   save();
 }
 const again = () => { state = 'play'; pause(); };
-function perks() {
-  const p = me(); if (!p.points || !p.choices.length) return;
-  state = 'pause'; input.unlock();
-  hud.menu(`<h2>Nivå ${p.level}: velg en oppgradering</h2><br>`, p.choices.map((k, i) => ({ html: true, main: false, text: `<b>${B.PERKS[k].name}</b>${B.PERKS[k].text}`, run: () => { sim.request(ME, 'perk', { key: k }); sfx.play('upgrade'); dirtySave = true; if (me().points && me().choices.length) perks(); else play(); } })), true);
+let treeSlot = 0;
+/** Figurens nivå, teknologitreet og våpenplassene. */
+function tree(focus?: string) {
+  const p = me(); state = 'pause'; input.unlock();
+  const again = (f?: string) => tree(f), no = (why: string) => { if (why) sfx.play('no'); };
+  hud.tree(sim, p, treeSlot, {
+    close: play,
+    perk: k => { sim.request(ME, 'perk', { key: k }); sfx.play('upgrade'); dirtySave = true; again(); },
+    slot: i => { treeSlot = i; sfx.play('ui'); again(String(i)); },
+    tech: (t: Tech) => {
+      if (t.gun && sim.owns(p, t.gun)) sim.request(ME, 'equip', { gun: t.gun, slot: treeSlot });
+      else { const why = sim.request(ME, 'tech', { id: t.id }); no(why); if (why) return; if (t.gun && !p.slots.includes(t.gun)) sim.request(ME, 'equip', { gun: t.gun, slot: treeSlot }); }
+      dirtySave = true; events(); again(t.id);
+    },
+  }, focus);
 }
 function lost() {
   state = 'pause'; input.unlock(); const back = checkpoint;
-  hud.menu(`<h2>Kjernen falt i bølge ${sim.wave + 1}</h2><p>Du får basen tilbake slik den var før bølgen, og 60 ekstra skrap til å gjøre noe annerledes.</p>`, [{ text: 'Prøv bølgen på nytt', main: true, run: () => { if (!back) return mainMenu(); const s = Sim.load(back); s.scrap += 60; begin(s, false); save(); } }, { text: 'Hovedmeny', run: mainMenu }]);
+  hud.menu(`<h2>Kjernen falt i bølge ${sim.wave + 1}</h2><p>Du får basen tilbake slik den var før bølgen, og ${B.retryBonus(sim.wave)} ekstra skrap til å gjøre noe annerledes.</p>`, [{ text: 'Prøv bølgen på nytt', main: true, run: () => { if (!back) return mainMenu(); const s = Sim.load(back); s.scrap += B.retryBonus(s.wave); begin(s, false); save(); } }, { text: 'Hovedmeny', run: mainMenu }]);
 }
 function won() {
   state = 'pause'; input.unlock(); store.del(SAVE_KEY); const p = me();
-  hud.menu(`<h1>Basen holdt</h1><p>Alle ti bølgene er slått. Du nådde nivå ${p.level} og felte ${p.kills} fiender selv.</p>`, [{ text: 'Spill igjen', main: true, run: () => begin(fresh(), true) }, { text: 'Hovedmeny', run: mainMenu }]);
+  hud.menu(`<h1>Basen holdt</h1><p>Alle ${B.WAVES.length} bølgene er slått. Du nådde nivå ${p.level} og felte ${p.kills} fiender selv.</p>`, [{ text: 'Spill igjen', main: true, run: () => begin(fresh(), true) }, { text: 'Hovedmeny', run: mainMenu }]);
 }
 function exportSave() {
   const data = sim.phase === 'build' ? sim.save() : checkpoint; if (!data) return;
@@ -115,7 +129,7 @@ function importSave() {
   f.onchange = async () => { try { const s = Sim.load(JSON.parse(await f.files![0].text())); begin(s, false); save(); } catch { hud.menu('<h2>Filen kunne ikke leses</h2><p>Velg en fil du har lagret fra Dino Defence.</p>', [{ text: 'Tilbake', main: true, run: mainMenu }]); } };
   f.click();
 }
-document.addEventListener('pointerlockchange', () => { if (!input.locked && state === 'play' && input.device === 'kb') pause(); });
+document.addEventListener('pointerlockchange', () => { if (input.locked && state !== 'play') { input.unlock(); return; } if (!input.locked && state === 'play' && input.device === 'kb') pause(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 addEventListener('pagehide', save);
 addEventListener('resize', () => engine.resize());
@@ -151,15 +165,21 @@ const project = (x: number, y: number, z: number) => {
   return v.z > 0 && v.z < 1 ? { x: v.x, y: v.y } : null;
 };
 
+function swapGun(to: number, dir: number) {
+  const p = me(); if (p.dead > 0) return;
+  if (to < 0) { to = p.slot; do to = (to + dir + SLOTS) % SLOTS; while (!p.slots[to]); if (to === p.slot && !p.held) return; }
+  if (to < SLOTS) act('slot', { slot: to });
+}
 function control(dt: number) {
   const p = me(), i = p.input, prompts: [Action, string][] = [];
   const pad = input.device === 'pad', sens = pad ? dt * 3.1 * settings.pad : 0.0022 * settings.mouse, inv = settings.invert ? -1 : 1;
   if (input.hit('pause')) { pause(); return null; }
   if (input.hit('help')) { settings.help = !settings.help; store.set(SET_KEY, settings); }
-  if (input.hit('perk') && p.points) { perks(); return null; }
+  if (input.hit('perk')) { tree(); return null; }
   if (input.hit('build') || (build && input.hit('cancel'))) setBuild(build ? null : lastBuild);
   if (input.hit('start') && sim.phase === 'build') { save(); checkpoint = sim.save(); act('start'); }
   if (p.dead > 0) setBuild(null);
+  if (!build && (input.digit || input.wheel || input.hit('swap'))) swapGun(input.digit ? input.digit - 1 : -1, input.wheel < 0 ? -1 : 1);
   const aiming = !build && input.down('aim');
   let onEnemy = false, tip = '', bad = false;
 
@@ -199,14 +219,20 @@ function control(dt: number) {
     yaw -= input.look.x * sens * slow; pitch = Math.max(-1.1, Math.min(0.75, pitch - input.look.y * sens * slow * inv * (pad ? 0.75 : 1)));
     if (input.hit('reload')) act('reload', {}, true);
     if (input.hit('drop') && p.held) { act('drop'); return { prompts, onEnemy, tip, bad, aiming }; }
-    if (p.held) {
-      const slot = nearest(s => s.type === p.held!.type && !s.gun);
-      if (slot) { prompts.push(['interact', 'Sett våpenet tilbake']); if (input.hit('interact')) act('attach', { id: slot.id }); }
-      if (p.held) prompts.push(['drop', p.held.ammo ? 'Slipp våpenet' : 'Tomt! Slipp det, eller sett det tilbake på tårnet']);
-    } else if (!p.dead) {
-      const item = [...sim.items.values()].find(t => Math.hypot(t.x - p.x, t.z - p.z) < B.REACH), t = item ? null : nearest(s => s.gun);
-      if (item) { prompts.push(['interact', `Plukk opp ${B.WEAPONS[item.gun.type].name.toLowerCase()}`]); if (input.hit('interact')) act('pickup', { id: item.id }); }
-      else if (t) { prompts.push(['interact', `Ta av ${B.STRUCTS[t.type].name.toLowerCase()}`]); if (input.hit('interact')) act('detach', { id: t.id }); }
+    if (p.held && !p.held.ammo) prompts.push(['drop', 'Tomt! Slipp det, eller sett det tilbake på tårnet']); else if (p.held) prompts.push(['drop', 'Slipp våpenet']);
+    if (!p.dead) {
+      const item = [...sim.items.values()].find(t => Math.hypot(t.x - p.x, t.z - p.z) < B.REACH);
+      const t = nearest(s => s.type === 'gate' || s.gun || (B.isGun(s.type) && p.held?.type === s.type)), go = (text: string, action: string, id: number) => { prompts.unshift(['interact', text]); if (input.hit('interact')) act(action, { id }); };
+      const name = t ? B.STRUCTS[t.type].name.toLowerCase() : '';
+      if (item) go(`${p.held ? 'Bytt til' : 'Plukk opp'} ${B.WEAPONS[item.gun.type].name.toLowerCase()}`, 'pickup', item.id);
+      else if (t?.type === 'gate') go(t.open ? 'Lukk porten' : 'Åpne porten', 'toggle', t.id);
+      else if (t?.gun) go(`${p.held ? 'Bytt til' : 'Ta'} ${name}`, 'detach', t.id);
+      else if (t) go('Sett våpenet tilbake', 'attach', t.id);
+      const u = nearest(() => true);
+      if (u && u.lvl < B.MAX_LEVEL) {
+        prompts.push(['upgrade', `Oppgrader ${B.STRUCTS[u.type].name.toLowerCase()} til nivå ${u.lvl + 1} for ${sim.upgradeCost(u)}${u.lvl === B.MAX_LEVEL - 1 && B.isGun(u.type) ? ': flere skudd om gangen' : ''}`]);
+        if (input.hit('upgrade')) act('upgrade', { id: u.id });
+      }
     }
   }
   const fix = !build && !p.dead ? nearest(s => s.hp < sim.structHp(s) - 0.5) : null;
@@ -220,7 +246,7 @@ function control(dt: number) {
   return { prompts, onEnemy, tip, bad, aiming };
 }
 const dirOf = (y: number, p: number) => new Vector3(Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p));
-const solidAt = (x: number, z: number, y: number) => { const cx = toCell(x), cz = toCell(z); return (isCore(cx, cz) && y < 4) || (sim.cells.has(idx(cx, cz)) && y < 2) || (sim.grid.blocked(cx, cz) && y < 3.5); };
+const solidAt = (x: number, z: number, y: number) => { const cx = toCell(x), cz = toCell(z); return (isCore(cx, cz) && y < 4) || (y < 2 && sim.solidPoint(x, z)) || (sim.grid.blocked(cx, cz) && y < 3.5); };
 
 function moveCamera(dt: number, aiming: boolean) {
   const k = 1 - Math.exp(-dt * 9); lift += ((build ? 1 : 0) - lift) * k; zoom += ((aiming ? 1 : 0) - zoom) * (1 - Math.exp(-dt * 14));
@@ -231,7 +257,7 @@ function moveCamera(dt: number, aiming: boolean) {
   const bd = dirOf(buildYaw, -0.98), high = new Vector3(view.px - bd.x * 19, 1 - bd.y * 19, view.pz - bd.z * 19);
   const e = lift * lift * (3 - 2 * lift), pos = Vector3.Lerp(near, high, e), dir = Vector3.Lerp(d, bd, e).normalize();
   const sh = view.shake * view.shake * 0.5; pos.x += (Math.random() - 0.5) * sh; pos.y += (Math.random() - 0.5) * sh;
-  camera.position.copyFrom(pos); camera.setTarget(pos.add(dir)); camera.fov = 0.95 - zoom * 0.25; camera.getViewMatrix(true);
+  camera.position.copyFrom(pos); camera.setTarget(pos.add(dir)); camera.fov = 0.95 - zoom * (sim.weapon(me()).zoom ?? 0.25); camera.getViewMatrix(true);
 }
 function aimInput(aiming: boolean) { // siktestrålen starter ved spilleren, slik at det bak ryggen aldri treffes
   const p = me(), d = dirOf(yaw, pitch), o = camera.position, skip = Math.max(0, (view.px - o.x) * d.x + (view.py + 1.4 - o.y) * d.y + (view.pz - o.z) * d.z);
@@ -243,14 +269,14 @@ function marks() {
   if (!on) return;
   const x = center(cell!.x), z = center(cell!.z), why = s ? '' : sim.whyNot(build!, cell!.x, cell!.z);
   g.position.set(x, 0.86, z); view.mark.position.set(x, 0, z); view.ghostMat.emissiveColor = Color3.FromHexString(why ? '#e0573d' : '#7fe08a');
-  const type = s ? s.type : build!; if (B.isGun(type)) { const r = s ? sim.range(s) : B.STRUCTS[type].range! * (1 + 0.1 * sim.perk(me(), 'trange')); view.ring.setEnabled(true); view.ring.position.set(x, 0.12, z); view.ring.scaling.set(r, 1, r); }
+  const type = s ? s.type : build!; if (B.isGun(type)) { const r = s ? sim.range(s) : B.STRUCTS[type].range! * (sim.has(me(), 'trange') ? 1.15 : 1); view.ring.setEnabled(true); view.ring.position.set(x, 0.12, z); view.ring.scaling.set(r, 1, r); }
 }
 function events() {
   for (const e of sim.drain()) {
     view.event(e, ME);
     if (e.t === 'wave') { const l = [...new Set(B.WAVES[e.n - 1].map(g => B.LANE_NAMES[g.lane]))]; hud.message(`Bølge ${e.n}`, `De kommer fra ${l.length > 1 ? l.slice(0, -1).join(', ') + ' og ' + l.at(-1) : l[0]}`); }
-    if (e.t === 'cleared') { hud.message('Bølgen er slått', `+${e.bonus} skrap. Kjernen er delvis reparert.`, 4); save(); }
-    if (e.t === 'level' && e.pid === ME) hud.toast(`Nivå ${e.level}! Trykk ${input.label('perk')} for å velge oppgradering`);
+    if (e.t === 'cleared') { hud.message('Bølgen er slått', `+${e.bonus} skrap og ${e.tp} teknologipoeng`, 4); save(); }
+    if (e.t === 'level' && e.pid === ME) hud.toast(`Nivå ${e.level}! Trykk ${input.label('perk')} for ferdighet og teknologi`);
     if (e.t === 'phit' && e.pid === ME) hud.hit();
     if (e.t === 'pdead' && e.pid === ME) input.end();
     if (e.t === 'destroyed') hud.toast(`${B.STRUCTS[e.type as B.StructType].name} ble ødelagt`);
@@ -286,4 +312,4 @@ view.load(f => hud.loading(f)).then(() => {
   engine.runRenderLoop(() => { frame(Math.min(engine.getDeltaTime() / 1000, 0.1)); scene.render(); });
 }).catch(e => { console.error(e); document.getElementById('load')!.textContent = 'Spillet kunne ikke lastes. Prøv å oppdatere siden, eller bruk en nyere nettleser.'; });
 
-if (DEV) Object.assign(window, { game: { get sim() { return sim; }, view, input, engine, scene, camera, begin, fresh, emptyInput, look: (y: number, p: number) => { yaw = buildYaw = y; pitch = p; }, setBuild, get state() { return state; } } });
+if (DEV) Object.assign(window, { game: { get sim() { return sim; }, view, input, engine, scene, camera, begin, fresh, emptyInput, look: (y: number, p: number) => { yaw = buildYaw = y; pitch = p; }, setBuild, setTwist, tree, get state() { return state; } } });

@@ -9,7 +9,8 @@ export const LANES: P2[][] = [
   [{ x: 29, z: 5 }, { x: 20, z: 2 }, { x: 12, z: 4 }, { x: 0, z: 0 }],
   [{ x: -29, z: 7 }, { x: -21, z: 10 }, { x: -12, z: 5 }, { x: 0, z: 0 }],
 ];
-const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+/** Øst, vest, sør, nord, og så de fire på skrå. */
+export const CELL_DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 export const inside = (x: number, z: number) => x >= -HALF && z >= -HALF && x < HALF && z < HALF;
 export const idx = (x: number, z: number) => (x + HALF) * N + z + HALF;
@@ -94,7 +95,7 @@ export class Grid {
         if (dist[ci] !== b) continue;
         const cx = cellX(ci), cz = cellZ(ci);
         for (let k = 0; k < 8; k++) {
-          const ox = cx + DIRS[k][0], oz = cz + DIRS[k][1];
+          const ox = cx + CELL_DIRS[k][0], oz = cz + CELL_DIRS[k][1];
           if (this.blocked(ox, oz)) continue;
           if (k >= 4 && (this.blocked(ox, cz) || this.blocked(cx, oz) || extra[idx(ox, cz)] || extra[idx(cx, oz)])) continue;
           const nd = b + (k < 4 ? 10 : 14) + extra[ci], oi = idx(ox, oz);

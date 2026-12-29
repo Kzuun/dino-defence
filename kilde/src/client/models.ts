@@ -12,7 +12,9 @@ import type { AssetContainer } from '@babylonjs/core/assetContainer';
 import type { Scene } from '@babylonjs/core/scene';
 import '@babylonjs/core/Meshes/thinInstanceMesh';
 import '@babylonjs/loaders/glTF/2.0';
-import type { StructType, WeaponType, EnemyType } from '../core/balance.ts';
+import { isGun, type EnemyType, type GunType, type StructType } from '../core/balance.ts';
+import type { GunId } from '../core/arsenal.ts';
+import { DARK, gateFrame, gateLeaf, handGun, ORANGE, STEEL, STONE, towerBase, towerGun, wall } from './shapes.ts';
 import trex from '../../assets/models/TRex.glb';
 import trike from '../../assets/models/Triceratops.glb';
 import raptor from '../../assets/models/Velociraptor.glb';
@@ -20,7 +22,6 @@ import rogue from '../../assets/models/Rogue.glb';
 import barbarian from '../../assets/models/Barbarian.glb';
 
 const hex = (h: string) => { const c = Color3.FromHexString(h); return new Color4(c.r, c.g, c.b, 1); };
-const STEEL = '#6f7b84', DARK = '#33393f', SAND = '#b59a6a', WOOD = '#8a6242', ORANGE = '#e08a2e', BLUE = '#5fd0e8', RED = '#c4412f', STONE = '#8d8f8a';
 /** Fargejustering, så dyrene skiller seg fra hverandre og fra bakken. */
 const LIGHTEN: Record<EnemyType, number[]> = { raptor: [1.45, 1.15, 0.9], trike: [1.15, 1.15, 1.35], trex: [1.5, 1.45, 1.1], raider: [1, 1, 1] };
 type V3 = [number, number, number];
@@ -59,37 +60,10 @@ export class Models {
   }
 
   /** Våpen. Løpet peker mot +Z, grepet er i origo. */
-  gun(type: WeaponType, lvl = 1) {
-    return this.get(`gun-${type}-${lvl}`, () => {
-      const trim = [STEEL, ORANGE, BLUE][lvl - 1];
-      if (type === 'rifle') return this.merge('g', [this.box(0.1, 0.16, 0.6, DARK, { at: [0, 0.05, 0.1] }), this.box(0.05, 0.05, 0.5, STEEL, { at: [0, 0.08, 0.6] }), this.box(0.08, 0.2, 0.1, DARK, { at: [0, -0.1, 0.12] }), this.box(0.08, 0.14, 0.25, WOOD, { at: [0, 0, -0.28] }), this.box(0.04, 0.06, 0.2, trim, { at: [0, 0.17, 0.1] })]);
-      if (type === 'mg') {
-        const p = [this.box(0.34, 0.34, 0.8, DARK, { at: [0, 0, 0] }), this.box(0.36, 0.08, 0.5, trim, { at: [0, 0.2, 0] }), this.box(0.3, 0.3, 0.3, SAND, { at: [0.3, -0.05, 0] })];
-        for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; p.push(this.cyl(0.035, 0.035, 1, 5, STEEL, { at: [Math.cos(a) * 0.1, Math.sin(a) * 0.1, 0.85], rot: [Math.PI / 2, 0, 0] })); }
-        p.push(this.cyl(0.16, 0.16, 0.08, 8, trim, { at: [0, 0, 1.2], rot: [Math.PI / 2, 0, 0] }));
-        return this.merge('g', p);
-      }
-      if (type === 'cannon') return this.merge('g', [this.box(0.46, 0.46, 0.7, DARK, { at: [0, 0, -0.1] }), this.cyl(0.17, 0.22, 1.3, 8, STEEL, { at: [0, 0, 0.8], rot: [Math.PI / 2, 0, 0] }), this.cyl(0.24, 0.24, 0.22, 8, trim, { at: [0, 0, 1.4], rot: [Math.PI / 2, 0, 0] }), this.box(0.5, 0.1, 0.4, trim, { at: [0, 0.26, -0.1] })]);
-      return this.merge('g', [this.box(0.26, 0.28, 0.7, DARK, { at: [0, 0, 0] }), this.cyl(0.18, 0.18, 0.7, 8, RED, { at: [0.26, -0.02, -0.1], rot: [Math.PI / 2, 0, 0] }), this.cyl(0.18, 0.18, 0.7, 8, RED, { at: [-0.26, -0.02, -0.1], rot: [Math.PI / 2, 0, 0] }), this.cyl(0.06, 0.08, 0.8, 6, STEEL, { at: [0, 0, 0.7], rot: [Math.PI / 2, 0, 0] }), this.cyl(0.15, 0.09, 0.2, 8, trim, { at: [0, 0, 1.1], rot: [Math.PI / 2, 0, 0] })]);
-    });
-  }
-  /** Bygg uten våpen. Tårnets våpen festes i høyde 1.7. */
-  struct(type: StructType, lvl = 1) {
-    return this.get(`bygg-${type}-${lvl}`, () => {
-      const trim = [WOOD, STEEL, BLUE][lvl - 1], h = 1.6 + lvl * 0.15;
-      if (type === 'wall') {
-        const p: Mesh[] = [];
-        for (let i = 0; i < 4; i++) p.push(this.cyl(0.02, 0.24, 0.35, 6, lvl === 1 ? WOOD : STEEL, { at: [-0.75 + i * 0.5, h + 0.15, 0] }), this.cyl(0.25, 0.27, h, 6, lvl === 1 ? (i % 2 ? '#7c573a' : WOOD) : STONE, { at: [-0.75 + i * 0.5, h / 2, 0] }), this.cyl(0.25, 0.27, h, 6, lvl === 1 ? '#74502f' : '#7d807c', { at: [0, h / 2, -0.75 + i * 0.5] }));
-        p.push(this.box(2, 0.16, 0.62, trim, { at: [0, 0.6, 0] }), this.box(0.62, 0.16, 2, trim, { at: [0, 1.2, 0] }));
-        return this.merge('w', p);
-      }
-      if (type === 'gate') return this.merge('p', [this.box(0.3, 2.4, 0.3, STEEL, { at: [-0.85, 1.2, -0.85] }), this.box(0.3, 2.4, 0.3, STEEL, { at: [0.85, 1.2, -0.85] }), this.box(0.3, 2.4, 0.3, STEEL, { at: [-0.85, 1.2, 0.85] }), this.box(0.3, 2.4, 0.3, STEEL, { at: [0.85, 1.2, 0.85] }),
-        this.box(2, 0.2, 2, ORANGE, { at: [0, 2.45, 0] }), this.box(1.6, 0.06, 1.6, trim, { at: [0, 0.04, 0] }), this.box(1.4, 0.05, 0.12, BLUE, { at: [0, 2.3, 0.95] }), this.box(1.4, 0.05, 0.12, BLUE, { at: [0, 2.3, -0.95] })]);
-      const top = type === 'mg' ? SAND : type === 'cannon' ? STONE : '#a4553a';
-      return this.merge('t', [this.cyl(0.8, 0.95, 0.5, 8, top, { at: [0, 0.25, 0] }), this.cyl(0.45, 0.6, 0.7, 8, DARK, { at: [0, 0.8, 0] }), this.cyl(0.55, 0.55, 0.12, 8, trim, { at: [0, 1.2, 0] }),
-        this.box(0.1, 0.55, 0.3, STEEL, { at: [0.32, 1.45, 0] }), this.box(0.1, 0.55, 0.3, STEEL, { at: [-0.32, 1.45, 0] }), ...Array.from({ length: lvl }, (_, i) => this.box(0.2, 0.12, 0.05, i ? BLUE : ORANGE, { at: [-0.25 + i * 0.25, 0.3, 0.88], rot: [0.28, 0, 0] }))]);
-    });
-  }
+  gun(type: GunId | GunType, lvl = 1) { return this.get(`gun-${type}-${lvl}`, () => this.merge('g', isGun(type) ? towerGun(this, type, lvl) : handGun(this, type))); }
+  /** Bygg uten våpen. Tårnets våpen festes i høyde 1.7. links = retningene en mur går i. */
+  struct(type: StructType, lvl = 1, links = 0b11) { return this.get(`bygg-${type}-${lvl}-${type === 'wall' ? links : 0}`, () => this.merge('b', type === 'wall' ? wall(this, links, lvl) : type === 'gate' ? gateFrame(this, lvl) : towerBase(this, type, lvl))); }
+  leaf(lvl: number) { return this.get(`dør-${lvl}`, () => this.merge('d', gateLeaf(this, lvl))); }
   core() {
     const p = [this.cyl(2.1, 2.6, 0.5, 8, STONE, { at: [0, 0.25, 0] }), this.cyl(1.6, 1.8, 0.4, 8, DARK, { at: [0, 0.7, 0] })];
     for (let i = 0; i < 4; i++) { const a = i / 4 * Math.PI * 2 + Math.PI / 4; p.push(this.box(0.35, 3.4, 0.35, STEEL, { at: [Math.cos(a) * 1.5, 2, Math.sin(a) * 1.5] }), this.box(0.45, 0.2, 0.45, ORANGE, { at: [Math.cos(a) * 1.5, 3.7, Math.sin(a) * 1.5] })); }

@@ -47,7 +47,7 @@ export class Sfx {
   }
   play(name: string, x?: number, z?: number) {
     if (!this.ctx || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime, gap = name === 'flame' ? 0.09 : name === 'hit' ? 0.05 : 0.03;
+    const now = this.ctx.currentTime, gap = name === 'flame' || name === 'frost' ? 0.09 : name === 'hit' ? 0.05 : 0.03;
     if (now - (this.last.get(name) ?? -1) < gap) return;
     this.last.set(name, now);
     const p = { x, z };
@@ -56,6 +56,19 @@ export class Sfx {
       case 'mg': this.burst({ t: 0.11, f: 2600, g: 0.34, ...p }); this.tone({ t: 0.07, f: 150, f2: 55, g: 0.35, ...p }); break;
       case 'cannon': this.burst({ t: 0.5, f: 1100, g: 0.6, ...p }); this.tone({ t: 0.4, f: 120, f2: 32, g: 0.7, ...p }); break;
       case 'flame': this.burst({ t: 0.28, f: 900, f2: 500, g: 0.16, type: 'bandpass', ...p }); break;
+      case 'smg': this.burst({ t: 0.08, f: 3400, g: 0.28, ...p }); this.tone({ t: 0.05, f: 260, f2: 90, g: 0.22, ...p }); break;
+      case 'shotgun': this.burst({ t: 0.32, f: 2300, f2: 200, g: 0.6, ...p }); this.tone({ t: 0.16, f: 130, f2: 40, g: 0.5, ...p }); break;
+      case 'heavy': this.burst({ t: 0.3, f: 3200, f2: 300, g: 0.5, ...p }); this.tone({ t: 0.18, f: 170, f2: 45, g: 0.5, ...p }); break;
+      case 'sniper': this.burst({ t: 0.6, f: 4200, f2: 180, g: 0.62, ...p }); this.tone({ t: 0.25, f: 150, f2: 35, g: 0.6, ...p }); break;
+      case 'bow': this.tone({ t: 0.16, f: 330, f2: 110, g: 0.3, type: 'triangle', ...p }); this.burst({ t: 0.12, f: 2600, g: 0.2, type: 'bandpass', ...p }); break;
+      case 'rail': this.tone({ t: 0.5, f: 1800, f2: 70, g: 0.3, type: 'sawtooth', ...p }); this.burst({ t: 0.5, f: 3000, f2: 120, g: 0.5, ...p }); break;
+      case 'thump': this.tone({ t: 0.2, f: 190, f2: 55, g: 0.6, ...p }); this.burst({ t: 0.14, f: 900, g: 0.35, ...p }); break;
+      case 'laser': this.tone({ t: 0.1, f: 1500, f2: 420, g: 0.13, type: 'sawtooth', ...p }); break;
+      case 'plasma': this.tone({ t: 0.2, f: 700, f2: 130, g: 0.24, type: 'square', ...p }); this.burst({ t: 0.14, f: 1300, g: 0.2, ...p }); break;
+      case 'zap': this.tone({ t: 0.16, f: 900, f2: 200, g: 0.16, type: 'sawtooth', vib: 400, ...p }); this.burst({ t: 0.16, f: 5200, g: 0.25, type: 'highpass', ...p }); break;
+      case 'frost': this.burst({ t: 0.25, f: 4200, f2: 2600, g: 0.12, type: 'bandpass', ...p }); break;
+      case 'open': this.tone({ t: 0.35, f: 120, f2: 210, g: 0.16, type: 'sawtooth', vib: 18, ...p }); this.burst({ t: 0.1, f: 900, g: 0.25, ...p }); break;
+      case 'close': this.tone({ t: 0.25, f: 200, f2: 110, g: 0.14, type: 'sawtooth', vib: 18, ...p }); this.burst({ t: 0.14, f: 700, g: 0.45, delay: 0.2, ...p }); break;
       case 'boom': this.burst({ t: 0.9, f: 900, f2: 60, g: 0.8, ...p }); this.tone({ t: 0.7, f: 80, f2: 25, g: 0.8, ...p }); break;
       case 'hit': this.burst({ t: 0.05, f: 1800, g: 0.16, type: 'bandpass' }); break;
       case 'crit': this.tone({ t: 0.09, f: 1250, f2: 900, g: 0.12, type: 'triangle' }); break;

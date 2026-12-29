@@ -1,3 +1,4 @@
+import type { WeaponDef } from './arsenal.ts';
 /** Alle tall som styrer spillbalansen. Ingen logikk her. */
 export const CELL = 2; // meter per rute
 export const HALF = 30; // kartet er 60 x 60 ruter
@@ -7,7 +8,6 @@ export const CORE_HP = 1000;
 
 export type GunType = 'mg' | 'cannon' | 'flame';
 export type StructType = 'wall' | 'gate' | GunType;
-export type WeaponType = 'rifle' | GunType;
 export type EnemyType = 'raptor' | 'raider' | 'trike' | 'trex';
 
 export interface StructDef {
@@ -16,7 +16,7 @@ export interface StructDef {
 }
 export const STRUCTS: Record<StructType, StructDef> = {
   wall: { name: 'Mur', info: 'Stopper fiender', cost: 15, hp: 320 },
-  gate: { name: 'Port', info: 'Du går gjennom, ikke de', cost: 25, hp: 260 },
+  gate: { name: 'Port', info: 'Åpnes og lukkes med en knapp', cost: 25, hp: 260 },
   mg: { name: 'Maskingevær', info: 'Rask, mot små fiender', cost: 80, hp: 220, dmg: 4.5, rate: 6, range: 18 },
   cannon: { name: 'Kanon', info: 'Tung, treffer flere', cost: 140, hp: 260, dmg: 42, rate: 0.65, range: 25, splash: 3.5 },
   flame: { name: 'Flammekaster', info: 'Kort hold, svir lenge', cost: 110, hp: 240, dmg: 3, rate: 10, range: 8.5 },
@@ -24,25 +24,23 @@ export const STRUCTS: Record<StructType, StructDef> = {
 export const BUILD_ORDER: StructType[] = ['wall', 'gate', 'mg', 'cannon', 'flame'];
 export const isGun = (t: string): t is GunType => t === 'mg' || t === 'cannon' || t === 'flame';
 
-export const MAX_LEVEL = 3;
-export const UPGRADE_COST = [0, 0.75, 1.25]; // andel av grunnprisen
-export const LEVEL_DMG = [1, 1.45, 2];
-export const LEVEL_HP = [1, 1.5, 2.1];
+export const MAX_LEVEL = 5;
+export const UPGRADE_COST = [0, 0.7, 1.1, 1.6, 2.3]; // andel av grunnprisen
+export const LEVEL_DMG = [1, 1.4, 1.9, 2.5, 3];
+export const LEVEL_HP = [1, 1.5, 2.1, 2.9, 4];
+export const LEVEL_RANGE = [1, 1.04, 1.08, 1.12, 1.18];
+/** Nivå 5: flere skudd om gangen. De ekstra skuddene gjør litt mindre skade. */
+export const VOLLEY = 3, VOLLEY_TECH = 5, VOLLEY_DMG = 0.6;
 export const SELL_SHARE = 0.6;
 export const REPAIR_RATE = 70; // liv per sekund
 export const REPAIR_HP_PER_SCRAP = 14;
 export const REARM_TIME = 2; // sekunder før et tårn skyter etter at våpenet er satt tilbake
 
-export interface WeaponDef {
-  name: string; dmg: number; rate: number; range: number;
-  clip?: number; reload?: number; ammo?: number; splash?: number;
-}
-/** Våpen når spilleren holder dem selv. */
-export const WEAPONS: Record<WeaponType, WeaponDef> = {
-  rifle: { name: 'Gevær', dmg: 16, rate: 5.5, range: 60, clip: 24, reload: 1.3 },
-  mg: { name: 'Tårn-maskingevær', dmg: 13, rate: 12, range: 60, ammo: 180 },
-  cannon: { name: 'Tårnkanon', dmg: 120, rate: 1.2, range: 50, ammo: 10, splash: 4 },
-  flame: { name: 'Tårn-flammekaster', dmg: 8, rate: 15, range: 10, ammo: 150 },
+/** Tårnvåpen når spilleren holder dem selv. */
+export const WEAPONS: Record<GunType, WeaponDef> = {
+  mg: { name: 'Tårn-maskingevær', info: '', kind: 'hit', dmg: 14, rate: 12, range: 60, ammo: 200, sound: 'mg' },
+  cannon: { name: 'Tårnkanon', info: '', kind: 'shell', dmg: 120, rate: 1.3, range: 50, ammo: 14, splash: 4, sound: 'cannon' },
+  flame: { name: 'Tårn-flammekaster', info: '', kind: 'cone', dmg: 9, rate: 15, range: 11, ammo: 180, burn: true, sound: 'flame' },
 };
 
 /** Treffkule: f = fremover, y = høyde, r = radius, m = skadefaktor */
@@ -52,7 +50,7 @@ export interface EnemyDef {
   aggro: number; scrap: number; xp: number; ranged?: boolean; boss?: boolean; height: number; parts: Part[];
 }
 export const ENEMIES: Record<EnemyType, EnemyDef> = {
-  raptor: { name: 'Raptor', hp: 48, speed: 5.6, dmg: 9, cd: 1, reach: 1.3, r: 0.7, aggro: 9, scrap: 3, xp: 6, height: 2,
+  raptor: { name: 'Raptor', hp: 48, speed: 5.4, dmg: 8, cd: 1, reach: 1.3, r: 0.7, aggro: 9, scrap: 3, xp: 6, height: 2,
     parts: [{ f: 0, y: 1, r: 0.6, m: 1 }, { f: 1.1, y: 1.5, r: 0.4, m: 2 }] },
   raider: { name: 'Inntrenger', hp: 75, speed: 3.3, dmg: 7, cd: 0.9, reach: 13, r: 0.5, aggro: 13, scrap: 5, xp: 9, ranged: true, height: 2,
     parts: [{ f: 0, y: 0.8, r: 0.5, m: 1 }, { f: 0, y: 1.6, r: 0.4, m: 2 }] },
@@ -66,19 +64,36 @@ export interface Group { type: EnemyType; n: number; lane: number; at: number; g
 const g = (type: EnemyType, n: number, lane: number, at: number, gap: number): Group => ({ type, n, lane, at, gap });
 /** Retninger: 0 = nord, 1 = øst, 2 = vest */
 export const LANE_NAMES = ['nord', 'øst', 'vest'];
+/** Første brett: 25 bølger. Sjefer kommer i bølge 10, 15, 20 og 25. */
 export const WAVES: Group[][] = [
+  [g('raptor', 5, 0, 0, 2.5)],
   [g('raptor', 8, 0, 0, 2)],
-  [g('raptor', 12, 0, 0, 1.6), g('raider', 5, 0, 10, 2.5)],
-  [g('raptor', 14, 1, 0, 1.4), g('raider', 8, 0, 6, 2.2)],
-  [g('trike', 3, 0, 0, 9), g('raptor', 18, 1, 4, 1.2), g('raider', 5, 1, 14, 2)],
-  [g('raptor', 16, 0, 0, 1.3), g('trex', 1, 0, 12, 1), g('raider', 9, 1, 6, 2), g('trike', 2, 1, 16, 8)],
-  [g('raptor', 24, 2, 0, 1), g('trike', 5, 1, 3, 6), g('raider', 10, 0, 8, 2)],
-  [g('raider', 22, 2, 0, 1.3), g('raptor', 28, 0, 5, 0.9), g('trike', 3, 0, 14, 7)],
-  [g('trike', 9, 0, 0, 4), g('raptor', 28, 1, 4, 0.9), g('raider', 14, 2, 8, 1.7)],
-  [g('raptor', 45, 2, 0, 0.7), g('raider', 18, 1, 4, 1.4), g('trike', 8, 0, 6, 4.5), g('trex', 1, 1, 24, 1)],
-  [g('trike', 9, 1, 0, 4), g('trex', 2, 0, 6, 16), g('raptor', 45, 0, 8, 0.8), g('raider', 20, 2, 8, 1.5), g('trex', 1, 2, 26, 1)],
+  [g('raptor', 8, 0, 0, 1.8), g('raider', 2, 0, 8, 3)],
+  [g('raptor', 10, 1, 0, 1.7), g('raider', 3, 0, 8, 3)],
+  [g('raptor', 10, 0, 0, 1.6), g('trike', 1, 0, 6, 1)],
+  [g('raptor', 12, 1, 0, 1.6), g('raider', 5, 0, 6, 2.5)],
+  [g('trike', 2, 0, 0, 10), g('raptor', 13, 0, 4, 1.5)],
+  [g('raptor', 15, 2, 0, 1.4), g('raider', 6, 0, 6, 2.4)],
+  [g('trike', 3, 1, 0, 8), g('raptor', 12, 1, 4, 1.4), g('raider', 5, 0, 8, 2.4)],
+  [g('raptor', 12, 0, 0, 1.5), g('trex', 1, 0, 12, 1)],
+  [g('raptor', 18, 2, 0, 1.2), g('raider', 7, 1, 6, 2.2)],
+  [g('trike', 4, 1, 0, 7), g('raptor', 16, 0, 5, 1.3)],
+  [g('raider', 12, 2, 0, 2), g('raptor', 18, 0, 5, 1.2)],
+  [g('trike', 5, 0, 0, 6), g('raptor', 18, 1, 4, 1.2), g('raider', 5, 2, 8, 2.2)],
+  [g('raptor', 20, 0, 0, 1.2), g('trex', 1, 1, 10, 1), g('raider', 8, 1, 6, 2)],
+  [g('raptor', 28, 2, 0, 0.9), g('trike', 5, 0, 6, 5.5)],
+  [g('raider', 16, 2, 0, 1.6), g('trike', 5, 1, 4, 5.5), g('raptor', 16, 0, 8, 1.1)],
+  [g('trike', 8, 0, 0, 4.5), g('raptor', 24, 1, 4, 1), g('raider', 9, 2, 8, 1.9)],
+  [g('raptor', 38, 2, 0, 0.8), g('raider', 14, 1, 4, 1.7), g('trike', 4, 0, 6, 5)],
+  [g('raptor', 24, 0, 0, 1), g('trex', 1, 0, 8, 1), g('trex', 1, 2, 24, 1), g('raider', 10, 1, 6, 1.8)],
+  [g('trike', 11, 1, 0, 4), g('raptor', 30, 0, 4, 0.9)],
+  [g('raider', 26, 2, 0, 1.3), g('raptor', 34, 1, 5, 0.8), g('trike', 5, 0, 8, 5)],
+  [g('raptor', 50, 0, 0, 0.6), g('trike', 9, 2, 5, 4.5), g('raider', 12, 1, 8, 1.8)],
+  [g('trike', 10, 0, 0, 4), g('raptor', 40, 2, 4, 0.8), g('raider', 18, 1, 6, 1.5), g('trex', 1, 1, 24, 1)],
+  [g('trike', 7, 1, 0, 6), g('trex', 1, 0, 6, 1), g('raptor', 44, 0, 8, 1), g('raider', 14, 2, 8, 2), g('trex', 1, 2, 28, 1), g('trex', 1, 1, 48, 1)],
 ];
-export const WAVE_HP_GROWTH = 0.1;
+/** Rolig start, brattere mot slutten når tårn og våpen er blitt sterke. */
+export const waveHp = (wave: number) => 1 + 0.03 * wave + 0.0068 * wave * wave;
 
 export const PLAYER_HP = 100;
 export const WALK = 5.6;
@@ -90,17 +105,23 @@ export const PLAYER_R = 0.45;
 export const RESPAWN = 6;
 export const REACH = 3.4;
 
-export type PerkKey = 'dmg' | 'hp' | 'tdmg' | 'trange' | 'scrap' | 'carry' | 'ammo' | 'repair';
+/** Hvert nivå gjør figuren litt sterkere av seg selv, og gir ett teknologipoeng og én ferdighet. */
+export const LEVEL_UP_HP = 4;
+export const LEVEL_UP_DMG = 0.02;
+export const WAVE_TP = 2;
+export type PerkKey = 'dmg' | 'hp' | 'speed' | 'crit' | 'carry' | 'ammo' | 'repair' | 'regen';
 export const PERKS: Record<PerkKey, { name: string; text: string }> = {
-  dmg: { name: 'Skarpskytter', text: '+20 % skade med egne våpen' },
-  hp: { name: 'Hardhudet', text: '+30 liv' },
-  tdmg: { name: 'Bedre mekanikk', text: '+12 % skade fra tårn' },
-  trange: { name: 'Lengre løp', text: '+10 % rekkevidde på tårn' },
-  scrap: { name: 'Skraphandler', text: '+15 % skrap fra fiender' },
+  dmg: { name: 'Skarpskytter', text: '+12 % skade med våpen du holder' },
+  hp: { name: 'Hardhudet', text: '+25 liv' },
+  speed: { name: 'Lett på foten', text: '+7 % fart' },
+  crit: { name: 'Hodejeger', text: '+25 % skade på svake punkter' },
   carry: { name: 'Sterk rygg', text: '20 % raskere med tårnvåpen' },
-  ammo: { name: 'Ekstra magasiner', text: '+30 % ammunisjon i tårnvåpen' },
+  ammo: { name: 'Ekstra belter', text: '+30 % ammunisjon i tårnvåpen' },
   repair: { name: 'Mekaniker', text: 'Reparerer 40 % raskere' },
+  regen: { name: 'Seiglivet', text: 'Livet fylles 40 % raskere' },
 };
 export const PERK_MAX = 4;
-export const xpNeeded = (level: number) => 70 + 60 * (level - 1);
-export const waveBonus = (n: number) => 50 + 10 * n;
+export const xpNeeded = (level: number) => 45 + 28 * (level - 1);
+/** Skrap du får med deg når du prøver en tapt bølge på nytt. */
+export const retryBonus = (wave: number) => 60 + 15 * wave;
+export const waveBonus = (n: number) => 70 + 10 * n;
