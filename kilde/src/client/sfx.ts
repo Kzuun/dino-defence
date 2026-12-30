@@ -5,6 +5,29 @@ export class Sfx {
   private noise!: AudioBuffer;
   private last = new Map<string, number>();
   private volume = 0.6;
+  private song!: GainNode; private songVol = 0.5; private wet!: GainNode; private step = 0; private nextAt = 0; private heat = 0; private rainGain: GainNode | null = null;
+  /** Hva musikken skal gjøre: 0 er ro, 1 er full kamp. Settes hvert bilde. */
+  mood = { on: false, heat: 0, boss: false, night: 0, storm: 0, stage: 0 };
+  setMusic(v: number) { this.songVol = v; if (this.ctx) this.song.gain.value = v * 0.55; }
+  /** Musikken spilles av denne steg for steg, og får flere lag når det koker. */
+  private music() {
+    const c = this.ctx!, L = this.mood; if (c.state !== 'running') return; this.heat += ((L.on ? L.heat : 0) - this.heat) * 0.02; if (this.rainGain) this.rainGain.gain.value = 0.13 * L.storm;
+    if (!L.on || this.songVol <= 0) { this.nextAt = c.currentTime + 0.1; return; } if (this.nextAt < c.currentTime - 0.3) this.nextAt = c.currentTime + 0.05;
+    while (this.nextAt < c.currentTime + 0.14) {
+      const h = L.boss ? 1 : this.heat, bpm = L.boss ? 138 : 84 + 34 * h, d = 60 / bpm / 4, t = this.nextAt, s = this.step % 16, bar = Math.floor(this.step / 16), root = [45, 43, 48, 41, 46, 44, 40, 42, 47, 45, 50][L.stage] - (L.night > 0.5 ? 2 : 0), ch = (L.boss ? [0, 1, 0, -2] : [0, -4, 3, -2])[bar % 4], minor = L.boss || ch === 0, tri = [0, minor ? 3 : 4, 7];
+      if (s === 0) for (const n of tri) this.note(root + 12 + ch + n, t, d * 17, 0.05 + 0.02 * h, 'triangle', 900 + 900 * h, 0.5);
+      if (h < 0.3 && (s === 0 || s === 6 || s === 12 || (s === 10 && bar % 2)) && (this.step * 7 + bar) % 5) this.note(root + 24 + ch + [0, 7, 12, tri[1], 14][(this.step * 3 + bar * 5) % 5], t, d * 5, 0.045, 'sine', 3000, 0.02);
+      if (h > 0.18 && (s % 8 === 0 || (h > 0.5 && s % 2 === 0) || (h > 0.3 && s % 8 === 6))) this.note(root - 12 + ch + (s === 14 ? 7 : 0), t, d * 1.7, 0.16, 'sawtooth', 240 + 420 * h, 0.01);
+      if (h > 0.25 && (s % 8 === 0 || (h > 0.7 && s === 10))) this.drum(t, 0.4 + 0.2 * h);
+      if (h > 0.4 && s % 8 === 4) this.hiss(t, 0.16, 1700, 0.13 + 0.07 * h, 'bandpass'); if (h > 0.45 && (s % 4 === 2 || (h > 0.75 && s % 2))) this.hiss(t, 0.045, 7500, 0.045 * h, 'highpass');
+      if (h > 0.6 && s % 2 === 0) this.note(root + 24 + ch + [0, 7, 12, 7, tri[1] + 12, 12, 7, tri[1]][(s / 2 + bar) % 8], t, d * 1.5, 0.035 * h, 'square', 2200, 0.005);
+      if (L.boss && (s === 0 || s === 3 || s === 6)) for (const n of [0, 7, 12]) this.note(root + ch + n, t, d * 2.4, 0.075, 'sawtooth', 1300, 0.01);
+      this.step++; this.nextAt += d;
+    }
+  }
+  private note(m: number, t: number, len: number, g: number, type: OscillatorType, cut: number, soft: number) { const c = this.ctx!, o = c.createOscillator(), f = c.createBiquadFilter(), a = c.createGain(); o.type = type; o.frequency.value = 440 * 2 ** ((m - 69) / 12); o.detune.value = Math.random() * 8 - 4; f.type = 'lowpass'; f.frequency.value = cut; a.gain.setValueAtTime(0.0001, t); a.gain.linearRampToValueAtTime(g, t + Math.max(0.006, soft)); a.gain.linearRampToValueAtTime(0.0001, t + len); o.connect(f).connect(a).connect(this.song); o.start(t); o.stop(t + len + 0.02); }
+  private drum(t: number, g: number) { const c = this.ctx!, o = c.createOscillator(), a = c.createGain(); o.frequency.setValueAtTime(130, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.13); a.gain.setValueAtTime(g, t); a.gain.exponentialRampToValueAtTime(0.001, t + 0.26); o.connect(a).connect(this.song); o.start(t); o.stop(t + 0.28); }
+  private hiss(t: number, len: number, freq: number, g: number, type: BiquadFilterType) { const c = this.ctx!, s = c.createBufferSource(), f = c.createBiquadFilter(), a = c.createGain(); s.buffer = this.noise; f.type = type; f.frequency.value = freq; a.gain.setValueAtTime(g, t); a.gain.exponentialRampToValueAtTime(0.0008, t + len); s.connect(f).connect(a).connect(this.song); s.start(t, Math.random()); s.stop(t + len); }
   listener = { x: 0, z: 0, yaw: 0 };
 
   start() {
@@ -14,7 +37,7 @@ export class Sfx {
     this.out = c.createGain(); this.out.gain.value = this.volume; this.out.connect(comp); comp.connect(c.destination);
     this.noise = c.createBuffer(1, c.sampleRate * 2, c.sampleRate);
     const d = this.noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    this.ambient();
+    this.song = c.createGain(); this.song.gain.value = this.songVol * 0.55; this.song.connect(this.out); this.ambient(); setInterval(() => this.music(), 40);
   }
   setVolume(v: number) { this.volume = v; if (this.ctx) this.out.gain.value = v; }
   suspend(on: boolean) { if (this.ctx) void (on ? this.ctx.suspend() : this.ctx.resume()); }
@@ -43,11 +66,12 @@ export class Sfx {
   private ambient() { // vind og innimellom en fugl
     const c = this.ctx!, s = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain();
     s.buffer = this.noise; s.loop = true; f.type = 'lowpass'; f.frequency.value = 380; g.gain.value = 0.035; s.connect(f).connect(g).connect(this.out); s.start();
+    { const r = c.createBufferSource(), q = c.createBiquadFilter(); this.rainGain = c.createGain(); r.buffer = this.noise; r.loop = true; q.type = 'highpass'; q.frequency.value = 1400; this.rainGain.gain.value = 0; r.connect(q).connect(this.rainGain).connect(this.out); r.start(); }
     setInterval(() => { if (c.state !== 'running' || Math.random() > 0.4) return; const b = 1500 + Math.random() * 1400; for (let i = 0; i < 3; i++) this.tone({ t: 0.12, f: b, f2: b * 1.25, g: 0.018, delay: i * 0.17 }); }, 4000);
   }
   play(name: string, x?: number, z?: number) {
     if (!this.ctx || this.ctx.state !== 'running') return;
-    const now = this.ctx.currentTime, gap = name === 'flame' || name === 'frost' || name === 'ice' || name === 'fence' ? 0.09 : name === 'hit' ? 0.05 : 0.03;
+    const now = this.ctx.currentTime, gap = name === 'flame' || name === 'frost' || name === 'ice' || name === 'fence' ? 0.09 : name === 'step' ? 0.12 : name === 'bigstep' ? 0.2 : name === 'hit' ? 0.05 : 0.03;
     if (now - (this.last.get(name) ?? -1) < gap) return;
     this.last.set(name, now);
     const p = { x, z };
@@ -81,6 +105,32 @@ export class Sfx {
       case 'clank': this.tone({ t: 0.07, f: 2100, f2: 1500, g: 0.09, type: 'triangle' }); break;
       case 'trike': this.tone({ t: 0.7, f: 130, f2: 75, g: 0.35, type: 'sawtooth', vib: 14, ...p }); break;
       case 'trex': this.tone({ t: 1.7, f: 170, f2: 48, g: 0.7, type: 'sawtooth', vib: 26, ...p }); this.burst({ t: 1.6, f: 700, f2: 160, g: 0.5, type: 'bandpass', ...p }); break;
+      case 'spitter': this.tone({ t: 0.35, f: 620, f2: 240, g: 0.2, type: 'sawtooth', vib: 210, ...p }); this.burst({ t: 0.3, f: 2600, f2: 900, g: 0.22, type: 'bandpass', ...p }); break;
+      case 'alpha': this.tone({ t: 0.9, f: 260, f2: 480, g: 0.3, type: 'sawtooth', vib: 60, ...p }); this.tone({ t: 0.7, f: 390, f2: 200, g: 0.22, type: 'sawtooth', vib: 40, delay: 0.75, ...p }); break;
+      case 'king': this.tone({ t: 2.4, f: 120, f2: 34, g: 0.8, type: 'sawtooth', vib: 30, ...p }); this.tone({ t: 2.2, f: 181, f2: 50, g: 0.4, type: 'square', vib: 18, ...p }); this.burst({ t: 2.2, f: 900, f2: 130, g: 0.6, type: 'bandpass', ...p }); break;
+      case 'gold': [1047, 1319, 1568, 2093].forEach((f, i) => this.tone({ t: 0.3, f, g: 0.09, type: 'triangle', delay: i * 0.05, ...p })); break;
+      case 'pet': this.tone({ t: 0.12, f: 700, f2: 1150, g: 0.16, type: 'triangle', vib: 40 }); this.tone({ t: 0.16, f: 900, f2: 1400, g: 0.14, type: 'triangle', delay: 0.14 }); break;
+      case 'petdown': this.tone({ t: 0.6, f: 900, f2: 300, g: 0.18, type: 'triangle', vib: 60, ...p }); break;
+      case 'bite': this.burst({ t: 0.07, f: 1500, g: 0.25, type: 'bandpass', ...p }); this.tone({ t: 0.14, f: 520, f2: 260, g: 0.13, type: 'sawtooth', vib: 90, ...p }); break;
+      case 'step': this.burst({ t: 0.12, f: 260, f2: 70, g: 0.4, ...p }); break;
+      case 'bigstep': this.burst({ t: 0.3, f: 190, f2: 45, g: 0.9, ...p }); this.tone({ t: 0.25, f: 62, f2: 30, g: 0.7, ...p }); break;
+      case 'thud': this.burst({ t: 0.35, f: 320, f2: 50, g: 0.7, ...p }); this.tone({ t: 0.22, f: 80, f2: 35, g: 0.5, ...p }); break;
+      case 'roll': this.burst({ t: 0.3, f: 500, f2: 1500, g: 0.22, type: 'bandpass' }); break;
+      case 'dodge': this.tone({ t: 0.18, f: 700, f2: 1400, g: 0.13, type: 'triangle' }); break;
+      case 'swing': this.burst({ t: 0.18, f: 700, f2: 2400, g: 0.2, type: 'bandpass' }); break;
+      case 'smack': this.burst({ t: 0.14, f: 900, g: 0.5 }); this.tone({ t: 0.12, f: 170, f2: 70, g: 0.5 }); break;
+      case 'acid': this.burst({ t: 0.7, f: 3400, f2: 700, g: 0.3, type: 'bandpass', ...p }); this.tone({ t: 0.2, f: 240, f2: 90, g: 0.25, ...p }); break;
+      case 'glass': [2600, 3300, 4100].forEach((f, i) => this.tone({ t: 0.12, f, f2: f * 0.8, g: 0.07, type: 'triangle', delay: i * 0.02, ...p })); break;
+      case 'flare': this.burst({ t: 1.4, f: 2600, f2: 1900, g: 0.22, type: 'bandpass', ...p }); break;
+      case 'hurl': this.burst({ t: 0.12, f: 500, g: 0.4, ...p }); this.tone({ t: 0.3, f: 90, f2: 240, g: 0.3, type: 'triangle', ...p }); break;
+      case 'cry': [147, 220, 294].forEach((f, i) => this.tone({ t: 1.1 - i * 0.2, f, f2: f * 1.02, g: 0.2, type: 'sawtooth', vib: 5, delay: i * 0.12 })); break;
+      case 'strike': this.tone({ t: 1.3, f: 1600, f2: 260, g: 0.18, type: 'sine' }); this.burst({ t: 1.3, f: 400, f2: 1600, g: 0.2, type: 'bandpass' }); break;
+      case 'shield': this.tone({ t: 0.8, f: 180, f2: 540, g: 0.25, type: 'triangle', vib: 12 }); break;
+      case 'thunder': this.burst({ t: 0.12, f: 5000, g: 0.4, type: 'highpass', ...p }); this.burst({ t: 2.4, f: 420, f2: 45, g: 0.9, delay: 0.06, ...p }); break;
+      case 'combo': [784, 1175].forEach((f, i) => this.tone({ t: 0.14, f, g: 0.1, type: 'triangle', delay: i * 0.06 })); break;
+      case 'award': [523, 784, 1047].forEach((f, i) => this.tone({ t: 0.4, f, g: 0.13, type: 'triangle', delay: i * 0.1 })); break;
+      case 'trader': [659, 988, 659, 988].forEach((f, i) => this.tone({ t: 0.5, f, g: 0.08, delay: i * 0.16 })); break;
+      case 'intro': [55, 52, 49].forEach((m, i) => [0, 7, 12].forEach(n => this.tone({ t: 0.9, f: 440 * 2 ** ((m + n - 81) / 12), g: 0.2, type: 'sawtooth', delay: i * 0.45 }))); break;
       case 'structhit': this.burst({ t: 0.18, f: 700, g: 0.4, ...p }); this.tone({ t: 0.12, f: 180, f2: 90, g: 0.22, type: 'square', ...p }); break;
       case 'destroyed': this.burst({ t: 0.8, f: 1500, f2: 120, g: 0.6, ...p }); break;
       case 'place': this.tone({ t: 0.1, f: 190, f2: 120, g: 0.4, type: 'square' }); this.burst({ t: 0.12, f: 1500, g: 0.25 }); break;

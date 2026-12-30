@@ -1,9 +1,10 @@
 /** Samler mus, tastatur og controller til ett sett handlinger, og husker hva som ble brukt sist. */
 export type Action = 'fire' | 'aim' | 'jump' | 'sprint' | 'reload' | 'interact' | 'repair' | 'drop' | 'build' | 'start' | 'perk' | 'pause' | 'help' | 'swap' | 'speed' | 'auto' | 'map'
-  | 'place' | 'cancel' | 'upgrade' | 'sell' | 'next' | 'prev' | 'up' | 'down' | 'left' | 'right' | 'ok';
+  | 'place' | 'cancel' | 'upgrade' | 'sell' | 'next' | 'prev' | 'up' | 'down' | 'left' | 'right' | 'ok'
+  | 'roll' | 'melee' | 'throw' | 'swapthrow' | 'ab1' | 'ab2' | 'ab3' | 'pet' | 'fixall' | 'diary' | 'move' | 'undo';
 const KEYS: Record<string, Action[]> = {
-  Space: ['jump'], ShiftLeft: ['sprint'], ShiftRight: ['sprint'], KeyR: ['reload'], KeyE: ['interact'], KeyF: ['repair'], KeyQ: ['drop'],
-  KeyB: ['build'], KeyG: ['start'], KeyT: ['perk'], KeyH: ['help'], Escape: ['pause'], KeyU: ['upgrade'], KeyX: ['sell'], KeyV: ['speed'], KeyN: ['auto'], KeyM: ['map'],
+  Space: ['jump'], ShiftLeft: ['sprint'], ShiftRight: ['sprint'], KeyR: ['reload'], KeyE: ['interact'], KeyF: ['repair'], KeyQ: ['drop', 'melee'], KeyC: ['roll', 'move'], KeyZ: ['swapthrow', 'undo'], KeyY: ['pet'], KeyJ: ['fixall'], KeyL: ['diary'],
+  KeyB: ['build'], KeyG: ['start'], KeyT: ['perk'], KeyH: ['help'], Escape: ['pause'], KeyU: ['upgrade'], KeyX: ['sell', 'throw'], KeyV: ['speed'], KeyN: ['auto'], KeyM: ['map'],
   ArrowUp: ['up'], ArrowDown: ['down'], ArrowLeft: ['left'], ArrowRight: ['right'], Enter: ['ok'],
 };
 const MOUSE: Record<number, Action[]> = { 0: ['fire', 'place'], 2: ['aim'] };
@@ -12,9 +13,12 @@ const PAD: Record<number, Action[]> = {
   0: ['jump', 'place', 'ok'], 1: ['drop', 'cancel'], 2: ['interact'], 3: ['build'], 4: ['repair', 'prev'], 5: ['reload', 'next'], 6: ['aim'], 7: ['fire'],
   8: ['help'], 9: ['pause'], 10: ['sprint'], 11: ['speed'], 12: ['start', 'up'], 13: ['sell', 'down', 'swap'], 14: ['perk', 'left'], 15: ['upgrade', 'right'],
 };
+/** Holder man LB utenfor byggemodus, betyr knappene noe annet. */
+const COMBO: Record<number, Action[]> = { 0: ['roll'], 1: ['melee'], 2: ['throw'], 3: ['fixall'], 11: ['pet'], 12: ['ab2'], 13: ['swapthrow'], 14: ['ab1'], 15: ['ab3'] };
+const BUILDPAD: Record<number, Action[]> = { 10: ['undo'], 11: ['move'] };
 const LABEL: Record<'kb' | 'pad', Partial<Record<Action, string>>> = {
-  kb: { interact: 'E', repair: 'F', drop: 'Q', build: 'B', start: 'G', perk: 'T', upgrade: 'U', sell: 'X', reload: 'R', place: 'Venstreklikk', cancel: 'B', help: 'H', speed: 'V', auto: 'N', map: 'M' },
-  pad: { interact: 'X', repair: 'LB', drop: 'B', build: 'Y', start: '▲', perk: '◀', upgrade: '▶', sell: '▼', reload: 'RB', place: 'A', cancel: 'B', help: 'View', speed: 'R3' },
+  kb: { interact: 'E', repair: 'F', drop: 'Q', build: 'B', start: 'G', perk: 'T', upgrade: 'U', sell: 'X', reload: 'R', place: 'Venstreklikk', cancel: 'B', help: 'H', speed: 'V', auto: 'N', map: 'M', roll: 'C', melee: 'Q', throw: 'X', swapthrow: 'Z', ab1: '5', ab2: '6', ab3: '7', pet: 'Y', fixall: 'J', diary: 'L', move: 'C', undo: 'Z' },
+  pad: { interact: 'X', repair: 'LB', drop: 'B', build: 'Y', start: '▲', perk: '◀', upgrade: '▶', sell: '▼', reload: 'RB', place: 'A', cancel: 'B', help: 'View', speed: 'R3', roll: 'LB+A', melee: 'LB+B', throw: 'LB+X', swapthrow: 'LB+▼', ab1: 'LB+◀', ab2: 'LB+▲', ab3: 'LB+▶', pet: 'LB+R3', fixall: 'LB+Y', diary: 'Meny', move: 'R3', undo: 'L3' },
 };
 
 export class Input {
@@ -30,6 +34,8 @@ export class Input {
   private sprintLatch = false;
   private mouse = { x: 0, y: 0 };
   onDevice = () => {};
+  /** Settes av hovedløkken: i byggemodus er LB og stikkene noe annet. */
+  building = false; inMenu = false;
 
   constructor(private canvas: HTMLElement, private playing: () => boolean) {
     addEventListener('keydown', e => {
@@ -78,8 +84,8 @@ export class Input {
     const [lx, ly, rx, ry] = pad.axes.map(dz);
     pad.buttons.forEach((b, i) => {
       const on = b.value > 0.4, was = this.padDown.has(i);
-      if (on && !was) { this.use('pad'); this.padDown.add(i); if (i === 10) this.sprintLatch = !this.sprintLatch; else for (const a of PAD[i] ?? []) this.press(a); }
-      else if (!on && was) { this.padDown.delete(i); for (const a of PAD[i] ?? []) this.held.delete(a); }
+      if (on && !was) { this.use('pad'); this.padDown.add(i); const combo = !this.building && !this.inMenu && i !== 4 && this.padDown.has(4) ? COMBO[i] : this.building && !this.inMenu ? BUILDPAD[i] : undefined; if (combo) { for (const a of combo) this.press(a); this.held.delete('repair'); } else if (i === 10) this.sprintLatch = !this.sprintLatch; else for (const a of PAD[i] ?? []) this.press(a); }
+      else if (!on && was) { this.padDown.delete(i); for (const l of [PAD, COMBO, BUILDPAD]) for (const a of l[i] ?? []) this.held.delete(a); }
     });
     if (lx || ly || rx || ry) this.use('pad');
     if (this.device !== 'pad') return;

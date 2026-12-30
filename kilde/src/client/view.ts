@@ -27,7 +27,9 @@ import { THEMES } from './themes.ts';
 import { PARTS_NEEDED } from '../core/stages.ts';
 import { cellX, cellZ, center, laneDistance as laneGap, noise, rng, N } from '../core/grid.ts';
 import type { Enemy, GameEvent, Item, Player, Shell, Sim, Struct } from '../core/sim.ts';
-import { matrix, Models } from './models.ts';
+import { HUMANS, matrix, Models, type Person } from './models.ts';
+import { Extras, type Figure } from './extras.ts';
+import { ROLL } from '../core/extras.ts';
 import { material, QUALITY, shared, type Quality } from './look.ts';
 import { LOADS, MG_COLOR, STYLES, type Style } from './shots.ts';
 import type { Sfx } from './sfx.ts';
@@ -37,7 +39,7 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 const lerpAngle = (a: number, b: number, t: number) => { let d = (b - a) % 6.283185; if (d > Math.PI) d -= 6.283185; if (d < -Math.PI) d += 6.283185; return a + d * t; };
 /** Siktestillingen fra KayKit peker armene skrått. Dette retter dem opp. */
 let TWIST = -0.6;
-const SCALE: Record<B.EnemyType, number> = { raptor: 0.34, trike: 0.34, trex: 0.36, raider: 0.85, ptero: 1, digger: 0.4, stego: 0.33, apato: 0.27 };
+const SCALE: Record<B.EnemyType, number> = { raptor: 0.34, trike: 0.34, trex: 0.36, raider: 0.85, ptero: 1, digger: 0.4, stego: 0.33, apato: 0.27, spitter: 0.36, alpha: 0.5, gold: 0.36, king: 0.52 };
 const UPPER = ['spine', 'chest', 'head', 'upperarm.l', 'lowerarm.l', 'wrist.l', 'hand.l', 'handslot.l', 'upperarm.r', 'lowerarm.r', 'wrist.r', 'hand.r', 'handslot.r'];
 
 /** Små fargede biter til røyk, ild, gnister og blod. Alt tegnes i ett kall. */
@@ -130,12 +132,13 @@ const BLOOD = Color3.FromHexString('#a8352c'), SPARK = Color3.FromHexString('#ff
 const FROST = ['#dff8ff', '#a9e4f7', '#ffffff'].map(h => Color3.FromHexString(h));
 const WHITE = Color3.White(), PURPLE = Color3.FromHexString('#b48cff'), FIREFLY = Color3.FromHexString('#d8ff7a'), SAND_ = Color3.FromHexString('#e0b887'), LEAVES = ['#d9691e', '#e8a23a', '#b8431f'].map(h => Color3.FromHexString(h));
 const PLASMA = Color3.FromHexString('#7dff9a');
+const ACIDGREEN = Color3.FromHexString('#b8f23a'), BLUEFIRE = ['#bfe8ff', '#5fb0ff', '#3f7fff'].map(h => Color3.FromHexString(h)), IMPACT = Color3.FromHexString('#fff2c0');
 const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
 
-class Actor {
+export class Actor {
   root: TransformNode; anims = new Map<string, AnimationGroup>(); current = ''; upper = ''; nodes: any[]; meshes: any[]; hand: TransformNode | undefined;
   private spine: TransformNode | undefined; private rest = new Quaternion(); private set = new Quaternion();
-  constructor(m: Models, kind: B.EnemyType | 'player', scale: number) {
+  constructor(m: Models, kind: B.EnemyType | Person, scale: number) {
     const inst = m.assets[kind].instantiateModelsToScene(n => n, false, { doNotInstantiate: true });
     this.root = new TransformNode(kind); this.nodes = inst.rootNodes;
     for (const n of inst.rootNodes) n.parent = this.root;
@@ -145,9 +148,9 @@ class Actor {
     this.spine = this.root.getChildTransformNodes(false).find(n => n.name === 'spine');
     for (const g of inst.animationGroups) {
       g.stop(); g.enableBlending = true; g.blendingSpeed = 0.12; this.anims.set(g.name, g);
-      if (kind === 'player' || kind === 'raider') {
-        const upper = g.name.startsWith('2H_') || g.name === 'Interact';
-        if (g.name !== 'Death_A') g.mask = new AnimationGroupMask(UPPER, upper ? AnimationGroupMaskMode.Include : AnimationGroupMaskMode.Exclude);
+      if (HUMANS.includes(kind)) {
+        const upper = g.name.startsWith('2H_') || g.name === 'Interact' || g.name === 'Throw';
+        if (g.name !== 'Death_A' && g.name !== 'Dodge_Forward') g.mask = new AnimationGroupMask(UPPER, upper ? AnimationGroupMaskMode.Include : AnimationGroupMaskMode.Exclude);
       }
     }
   }
@@ -188,36 +191,38 @@ class Flyer {
   }
   show(on: boolean) { this.root.setEnabled(on); this.current = ''; this.body.rotation.z = 0; }
 }
-interface EView { a: Actor | Flyer; y: number; x: number; z: number; yaw: number; attack: number; gun?: InstancedMesh }
-interface SView { spent: boolean; orbs: InstancedMesh[]; arrow: InstancedMesh | null; pop: number; links: number; leaves: TransformNode[]; swing: number; base: InstancedMesh; pivot: TransformNode | null; gun: InstancedMesh | null; lvl: number; hasGun: boolean; kick: number; yaw: number; drop: number }
+interface EView { a: Actor | Flyer; y: number; x: number; z: number; yaw: number; attack: number; flinch: number; tilt: number; step?: number; gun?: InstancedMesh }
+interface SView { hurt: number; spent: boolean; orbs: InstancedMesh[]; arrow: InstancedMesh | null; pop: number; links: number; leaves: TransformNode[]; swing: number; base: InstancedMesh; pivot: TransformNode | null; gun: InstancedMesh | null; lvl: number; hasGun: boolean; kick: number; yaw: number; drop: number }
 
 export class View {
   models: Models;
   bits: Bits;
-  private glowPuffs: Puffs; private smoke: Puffs; private spots: Spots; private lamp: PointLight; private heart: PointLight; private grass: { m: Mesh; n: number }[] = []; private casters = new Set<any>(); private quality: Quality = 'lav';
+  glowPuffs: Puffs; smoke: Puffs; spots: Spots; lamp: PointLight; heart: PointLight; grass: { m: Mesh; n: number }[] = []; casters = new Set<any>(); quality: Quality = 'lav';
   shadow: ShadowGenerator | null = null;
   sun: DirectionalLight;
-  private enemies = new Map<number, EView>();
-  private pool = new Map<B.EnemyType, EView[]>();
-  private corpses: { v: EView; type: B.EnemyType; t: number }[] = [];
-  private structs = new Map<number, SView>();
-  private shells = new Map<number, InstancedMesh>();
-  private items = new Map<number, InstancedMesh>();
-  private tracers: { m: InstancedMesh; t: number; max: number; thick: number }[] = [];
+  enemies = new Map<number, EView>();
+  pool = new Map<B.EnemyType, EView[]>();
+  corpses: { v: EView; type: B.EnemyType; t: number; x: number; z: number; land: number; side: number }[] = [];
+  structs = new Map<number, SView>();
+  shells = new Map<number, InstancedMesh>();
+  items = new Map<number, InstancedMesh>();
+  tracers: { m: InstancedMesh; t: number; max: number; thick: number }[] = [];
   /** Kuler som flyr. Skaden er alt regnet ut, dette er bare det man ser. */
-  private flying: { m: InstancedMesh; x: number; y: number; z: number; d: Vector3; left: number; s: Style; len: number; trail: number }[] = [];
-  private stuck: { m: InstancedMesh; t: number }[] = []; private crowns = new Map<number, InstancedMesh>(); private mag: InstancedMesh | null = null; private magKey = ''; private loadStep = 0; private shotN = 0;
-  private bars: Mesh; private barMats = new Float32Array(400 * 16); private barCols = new Float32Array(400 * 4);
-  player!: Actor;
-  private playerGun: InstancedMesh | null = null; private playerGunKey = '';
-  private me = 1; private aimAt = new Vector3(0, 1, -30); private gunTip = new Vector3();
+  flying: { m: InstancedMesh; x: number; y: number; z: number; d: Vector3; left: number; s: Style; len: number; trail: number }[] = [];
+  stuck: { m: InstancedMesh; t: number }[] = []; crowns = new Map<number, InstancedMesh>(); mag: InstancedMesh | null = null; magKey = ''; loadStep = 0; shotN = 0;
+  bars: Mesh; barMats = new Float32Array(400 * 16); barCols = new Float32Array(400 * 4);
+  player!: Actor; extras: Extras; figure: Figure = 'player'; hue = -1; meleeT = 0; throwT = 0; rollYaw = 0; night = 0;
+  /** Små tekster som svever over bakken. */
+  note = (_text: string, _x: number, _y: number, _z: number, _look: string) => {};
+  playerGun: InstancedMesh | null = null; playerGunKey = '';
+  me = 1; aimAt = new Vector3(0, 1, -30); gunTip = new Vector3();
   px = 0; py = 0; pz = -8; pyaw = Math.PI;
   crystal!: Mesh;
   ghost!: Mesh; ghostMat!: StandardMaterial; ring!: Mesh; area!: Mesh; mark!: Mesh;
   shake = 0;
   damageText = (_x: number, _y: number, _z: number, _n: number, _crit: boolean) => {};
 
-  constructor(private scene: Scene, private sim: () => Sim, private sfx: Sfx) {
+  constructor(public scene: Scene, public sim: () => Sim, public sfx: Sfx) {
     this.models = new Models(scene);
     const sky = this.air = new HemisphericLight('himmel', new Vector3(0.15, 1, -0.1), scene); sky.intensity = 0.68; sky.groundColor = Color3.FromHexString('#9a9478'); sky.diffuse = Color3.FromHexString('#c4dcee'); sky.specular = Color3.Black();
     scene.fogMode = 3; this.sun = new DirectionalLight('sol', new Vector3(-0.55, -1, 0.42).normalize(), scene); this.sun.intensity = 0.72; this.sun.diffuse = Color3.FromHexString('#ffe6b8'); this.sun.specular = Color3.FromHexString('#fff0d0');
@@ -228,7 +233,7 @@ export class View {
     this.bits = new Bits(scene, this.models);
     this.bars = CreatePlane('liv', { size: 1 }, scene); this.bars.material = this.models.glow; this.models.glow.backFaceCulling = false; this.bars.isPickable = false; this.bars.alwaysSelectAsActiveMesh = true; this.bars.renderingGroupId = 1;
     this.bars.thinInstanceSetBuffer('matrix', this.barMats, 16, false); this.bars.thinInstanceSetBuffer('color', this.barCols, 4, false); this.barMats[15] = 1; this.bars.thinInstanceCount = 1; // aldri null: da mister materialet fargene
-    this.buildUi();
+    this.buildUi(); this.extras = new Extras(this);
     scene.onAfterAnimationsObservable.add(() => this.pose());
   }
 
@@ -244,16 +249,16 @@ export class View {
     for (const g of this.grass) { g.m.thinInstanceCount = Math.floor(g.n * d.grass); g.m.setEnabled(d.grass > 0); }
     for (const m of this.scene.materials) m.markAsDirty(63);
   }
-  private cast(m: any, on = true) { if (on) { this.casters.add(m); this.shadow?.addShadowCaster(m, false); } else { this.casters.delete(m); this.shadow?.removeShadowCaster(m, false); } }
+  cast(m: any, on = true) { if (on) { this.casters.add(m); this.shadow?.addShadowCaster(m, false); } else { this.casters.delete(m); this.shadow?.removeShadowCaster(m, false); } }
   /** Velger riktig slags partikkel etter fargen: glød, røyk eller faste biter. */
-  private bit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, c: Color3, g = 0) {
+  bit(x: number, y: number, z: number, vx: number, vy: number, vz: number, life: number, size: number, c: Color3, g = 0) {
     if (FROST.includes(c)) { if (Math.random() < 0.6) this.smoke.add(x, y, z, vx, vy, vz, life * 1.3, size * 2, c, g * 0.3, 1.4, 0.32); else this.glowPuffs.add(x, y, z, vx, vy, vz, life, size * 0.7, FROST[1], g * 0.6, 0.4, 0.35); }
     else if (FIRE.includes(c) || c === SPARK || c === CYAN || c === GREEN || c === PLASMA || c === PURPLE) this.glowPuffs.add(x, y, z, vx, vy, vz, life * 1.15, size * 2.3, c, g * 0.6, 0.5, 0.8);
     else if (SMOKE.includes(c) || c === DUST) this.smoke.add(x, y, z, vx * 0.7, vy * 0.6, vz * 0.7, life * 1.7, size * 2.6, c, Math.min(0.6, g * 0.05), 1.7, c === DUST ? 0.5 : 0.6);
     else this.bits.add(x, y, z, vx, vy, vz, life, size, c, g);
   }
-  private light(x: number, y: number, z: number, power: number, c: Color3) { if (power < this.lamp.intensity) return; this.lamp.position.set(x, y, z); this.lamp.intensity = power; this.lamp.diffuse.copyFrom(c); }
-  private air!: HemisphericLight; private land: { dispose(a?: boolean, b?: boolean): void }[] = []; stage = -1; private extra: { forge: InstancedMesh; portal: InstancedMesh; swirl: Mesh; parts: InstancedMesh[]; found: number } | null = null;
+  light(x: number, y: number, z: number, power: number, c: Color3) { if (power < this.lamp.intensity) return; this.lamp.position.set(x, y, z); this.lamp.intensity = power; this.lamp.diffuse.copyFrom(c); }
+  air!: HemisphericLight; land: { dispose(a?: boolean, b?: boolean): void }[] = []; stage = -1; extra: { forge: InstancedMesh; portal: InstancedMesh; swirl: Mesh; parts: InstancedMesh[]; found: number } | null = null;
   get theme() { return THEMES[Math.max(0, this.stage)]; }
   /** Bygger landskapet til brettet som spilles, og river det forrige. */
   world(stage = this.sim().stage) {
@@ -323,7 +328,7 @@ export class View {
     if (this.quality) this.setQuality(this.quality);
   }
   /** Smia, portalen og portaldelene som ligger skjult. */
-  private landmarks() {
+  landmarks() {
     const { models, scene } = this, sim = this.sim(), g = sim.grid; if (this.extra) { const e = this.extra; for (const m of [e.forge, e.portal, e.swirl, ...e.parts]) { this.cast(m, false); m.dispose(); } }
     const forge = models.forge(), face = (p: { x: number; z: number }) => Math.atan2(-p.x, -p.z), swirl = CreatePlane('sky', { size: 3 }, scene); forge.position.set(g.forge.x, 0, g.forge.z); forge.rotation.y = Math.abs(face(g.forge)) < 1.5708 ? 0 : Math.PI; this.cast(forge);
     const portal = models.portal(Math.min(PARTS_NEEDED, sim.parts.length), PARTS_NEEDED); portal.position.set(g.portal.x, 0, g.portal.z); this.cast(portal);
@@ -331,8 +336,8 @@ export class View {
     const parts = g.parts.map((o, i) => { const m = models.shard(); m.position.set(o.x, 1, o.z); m.setEnabled(!sim.parts.includes(this.stage * 10 + i) && this.stage < 10); return m; });
     this.extra = { forge, portal, swirl, parts, found: sim.parts.length };
   }
-  private emberT = 0; private air2 = 0;
-  private lively(dt: number) {
+  emberT = 0; air2 = 0;
+  lively(dt: number) {
     const e = this.extra, sim = this.sim(); if (!e) return; if (e.found !== sim.parts.length) { this.landmarks(); return; }
     const f = e.forge.position, side = e.forge.rotation.y ? -1 : 1, near = Math.hypot(f.x - this.px, f.z - this.pz) < 40; if (near && (this.emberT -= dt) < 0) { this.emberT = 0.09; this.glowPuffs.add(f.x - side * rnd(0.5, 1.3), 1.05, f.z - side * rnd(0, 0.3), rnd(-0.1, 0.1), rnd(0.6, 1.3), rnd(-0.1, 0.1), rnd(0.4, 0.8), rnd(0.2, 0.42), pick(FIRE), 0, 0.2, 0.8); if (Math.random() < 0.3) this.smoke.add(f.x - side * 0.88, 3.8, f.z - side * -0.62 * -1, 0.3, 0.9, 0, 2.4, 0.5, SMOKE[1], -0.1, 2, 0.35); }
     e.parts.forEach((m, i) => { if (!m.isEnabled()) return; m.rotation.y += dt * 1.6; m.position.y = 1.05 + Math.sin(shared.time * 2 + i) * 0.16; const d = Math.hypot(m.position.x - this.px, m.position.z - this.pz); if (d < 45 && Math.random() < dt * 22) this.glowPuffs.add(m.position.x + rnd(-0.4, 0.4), rnd(0.2, 1.4), m.position.z + rnd(-0.4, 0.4), 0, rnd(1.4, 3.4), 0, rnd(0.8, 1.7), rnd(0.12, 0.26), Math.random() < 0.5 ? CYAN : PURPLE, 0, 0, 0.9); });
@@ -349,7 +354,7 @@ export class View {
     }
     if (kind === 'regn') for (let i = 0; i < 260 * dt * q; i++) { const a = rnd(0, 6.283), d = rnd(1.5, 16), x = cam.x + Math.cos(a) * d, z = cam.z + Math.sin(a) * d; this.tracer(new Vector3(x, cam.y + 4, z), x + 0.15, cam.y + 2.9 - rnd(0, 4), z, 0.012, '#c4d8d4', 0.05); }
   }
-  private buildUi() {
+  buildUi() {
     const { scene, models } = this;
     this.ghostMat = new StandardMaterial('omriss', scene); this.ghostMat.alpha = 0.55; this.ghostMat.disableLighting = true;
     this.ghost = CreateBox('omriss', { width: 1.95, height: 1.7, depth: 1.95 }, scene); this.ghost.material = this.ghostMat; this.ghost.isPickable = false;
@@ -362,11 +367,16 @@ export class View {
   }
   async load(p: (n: number) => void) {
     await this.models.load(p); this.world();
-    this.player = new Actor(this.models, 'player', 0.85); for (const x of this.player.meshes) this.cast(x);
-    for (const [t, n] of [['raptor', 10], ['raider', 5], ['trike', 2], ['trex', 1], ['ptero', 6], ['digger', 4], ['stego', 2], ['apato', 1]] as const) this.pool.set(t, Array.from({ length: n }, () => { const v = this.makeEnemy(t); v.a.show(false); return v; }));
+    await this.dress(this.figure, this.hue);
+    for (const [t, n] of [['raptor', 10], ['raider', 5], ['trike', 2], ['trex', 1], ['ptero', 6], ['digger', 4], ['stego', 2], ['apato', 1], ['spitter', 4], ['alpha', 1], ['gold', 1], ['king', 1]] as const) this.pool.set(t, Array.from({ length: n }, () => { const v = this.makeEnemy(t); v.a.show(false); return v; }));
   }
-  private makeEnemy(t: B.EnemyType): EView {
-    const v: EView = { a: t === 'ptero' ? new Flyer(this.models) : new Actor(this.models, t, SCALE[t]), y: 0, x: 0, z: 0, yaw: 0, attack: 0 };
+  /** Bytter figur og farge på klærne. */
+  async dress(figure: Figure, hue: number) {
+    if (!this.player || figure !== this.figure) { const old = this.player; this.player = new Actor(this.models, figure, 0.85); for (const x of this.player.meshes) this.cast(x); if (old) { for (const x of old.meshes) this.cast(x, false); this.extras.armour = []; this.extras.armourKey = ''; old.root.dispose(); } }
+    this.figure = figure; this.hue = hue; await this.models.dress(this.player, figure, hue);
+  }
+  makeEnemy(t: B.EnemyType): EView {
+    const v: EView = { a: t === 'ptero' ? new Flyer(this.models) : new Actor(this.models, t, SCALE[t]), y: 0, x: 0, z: 0, yaw: 0, attack: 0, flinch: 0, tilt: 0 };
     for (const x of v.a.meshes) this.cast(x);
     if (t === 'raider' && v.a.hand) { v.gun = this.models.gun('assault'); v.gun.scaling.setAll(1.15); v.gun.setEnabled(false); this.cast(v.gun); }
     return v;
@@ -376,51 +386,52 @@ export class View {
     let i = 0; for (const vs of this.pool.values()) { const v = vs[0]; v.a.show(on); v.a.root.position.set(on ? i++ * 3 - 12 : 0, on ? 0 : -50, 0); }
     if (on) { this.sfxless(); this.models.struct('mg', 5).dispose(); } else { this.glowPuffs.clear(); this.smoke.clear(); this.bits.clear(); }
   }
-  private sfxless() { this.explode(0, 1, 6, false); this.lamp.intensity = 0; this.update(0.001, 0, { x: 0, y: 0, z: -8 }, 1, false); }
+  sfxless() { this.explode(0, 1, 6, false); this.lamp.intensity = 0; this.update(0.001, 0, { x: 0, y: 0, z: -8 }, 1, false); }
   /** Fjern alt som hører til en tidligere runde. */
   reset() {
     this.world(); this.landmarks();
     for (const [id, v] of this.enemies) this.release(id, v);
     for (const c of this.corpses) { c.v.a.show(false); this.pool.get(c.type)!.push(c.v); } this.corpses = [];
     for (const [id] of this.structs) this.dropStruct(id);
-    for (const m of this.shells.values()) m.dispose(); this.shells.clear(); for (const f of this.flying) f.m.dispose(); this.flying = []; for (const c of this.crowns.values()) c.dispose(); this.crowns.clear(); this.playerGunKey = '';
-    for (const m of this.items.values()) m.dispose(); this.items.clear(); this.smoke.clear(); this.glowPuffs.clear();
+    for (const m of this.shells.values()) m.dispose(); this.shells.clear(); for (const f of this.flying) f.m.dispose(); this.flying = []; for (const c of this.crowns.values()) c.dispose(); this.crowns.clear(); this.playerGunKey = ''; this.extras.reset();
+    for (const m of this.items.values()) m.dispose(); for (const f of this.falling) f.m.dispose(); this.falling = []; this.items.clear(); this.smoke.clear(); this.glowPuffs.clear();
   }
-  private types = new Map<number, B.EnemyType>();
-  private release(id: number, v: EView) { v.a.show(false); v.gun?.setEnabled(false); this.pool.get(this.types.get(id)!)!.push(v); this.enemies.delete(id); this.types.delete(id); }
-  private dropStruct(id: number) { const s = this.structs.get(id); if (!s) return; this.cast(s.base, false); if (s.gun) this.cast(s.gun, false); s.base.dispose(); s.gun?.dispose(); s.pivot?.dispose(); for (const o of s.orbs) o.dispose(); s.arrow?.dispose(); for (const l of s.leaves) { for (const c of l.getChildMeshes()) this.cast(c, false); l.dispose(); } this.structs.delete(id); }
+  types = new Map<number, B.EnemyType>();
+  release(id: number, v: EView) { v.a.show(false); v.gun?.setEnabled(false); this.pool.get(this.types.get(id)!)!.push(v); this.enemies.delete(id); this.types.delete(id); }
+  dropStruct(id: number) { const s = this.structs.get(id); if (!s) return; this.cast(s.base, false); if (s.gun) this.cast(s.gun, false); s.base.dispose(); s.gun?.dispose(); s.pivot?.dispose(); for (const o of s.orbs) o.dispose(); s.arrow?.dispose(); for (const l of s.leaves) { for (const c of l.getChildMeshes()) this.cast(c, false); l.dispose(); } this.structs.delete(id); }
 
   /** Legger våpnene i hendene og peker dem dit skuddet faktisk går. Kjøres etter animasjonene. */
-  private pose() {
+  pose() {
     const p = this.sim().players.get(this.me); if (!p || !this.player) return;
     const g = this.playerGun, act = this.player; act.root.computeWorldMatrix(true);
     if (g && act.hand) {
-      g.setEnabled(p.dead <= 0 && act.root.isEnabled());
+      g.setEnabled(p.dead <= 0 && p.roll <= 0 && act.root.isEnabled());
       if (p.dead <= 0) {
         const re = p.reload > 0 && !p.held ? this.reloadPose(p, g) : null; if (!re) this.mag?.setEnabled(false);
         const dx = this.aimAt.x - this.px, dz = this.aimAt.z - this.pz, far = Math.hypot(dx, dz) || 1, pitch = Math.atan2(this.aimAt.y - this.py - 1.2, far);
-        act.twist(TWIST, 0);
+        if (this.meleeT <= 0 && this.throwT <= 0) act.twist(TWIST, 0);
         const h = act.hand.getAbsolutePosition(), off = lerpAngle(this.pyaw, Math.atan2(this.aimAt.x - h.x, this.aimAt.z - h.z), 1), near = far < 2 || Math.abs(off - this.pyaw) > 0.7;
         g.position.copyFrom(h); g.rotation.set(near ? 0 : -pitch, near ? this.pyaw : off, 0); if (re) { g.rotation.x += re.pitch; g.rotation.y += re.yaw; g.rotation.z = re.roll; g.position.y += re.up; g.position.x -= Math.cos(this.pyaw) * re.side - Math.sin(this.pyaw) * re.side * 0.4; g.position.z += Math.sin(this.pyaw) * re.side + Math.cos(this.pyaw) * re.side * 0.4; } g.computeWorldMatrix(true);
         const len = MUZZLE[p.held?.type ?? this.sim().gunId(p)] * g.scaling.z; Vector3.TransformCoordinatesToRef(new Vector3(0, 0.07, len / g.scaling.z), g.getWorldMatrix(), this.gunTip);
+        if (this.meleeT > 0) { const f = 1 - this.meleeT / 0.34; g.rotation.y += 1.5 - 3 * Math.min(1, f * 1.6); g.rotation.x = 0.25; g.rotation.z = 1.2; }
         g.position.addInPlaceFromFloats(-Math.sin(g.rotation.y) * this.recoil, 0, -Math.cos(g.rotation.y) * this.recoil);
       }
     }
     for (const v of this.enemies.values()) if (v.gun && v.a.hand) { v.a.root.computeWorldMatrix(true); v.a.twist(TWIST, 0); v.gun.setEnabled(true); v.gun.position.copyFrom(v.a.hand.getAbsolutePosition()); v.gun.rotation.set(0, v.yaw, 0); }
   }
-  private recoil = 0;
+  recoil = 0; /** Hvor mye siktet hopper. Hovedløkken bruker og demper den. */ kick = 0;
   muzzle(p: Player): Vector3 {
     if (p.id === this.me && this.playerGun) return this.gunTip.clone();
     const yaw = p.input.yaw; return new Vector3(p.x + Math.sin(yaw), p.y + 1.15, p.z + Math.cos(yaw));
   }
-  private tracer(a: Vector3, x: number, y: number, z: number, thick: number, color: string, time = 0.05) {
+  tracer(a: Vector3, x: number, y: number, z: number, thick: number, color: string, time = 0.05) {
     const b = new Vector3(x, y, z), d = Vector3.Distance(a, b); if (d < 0.3) return;
     const m = this.models.get('spor' + color, () => this.models.merge('spor', [this.models.box(1, 1, 1, color)], this.models.glow));
     m.position.copyFrom(a).addInPlace(b).scaleInPlace(0.5); m.scaling.set(thick, thick, d); m.lookAt(b); this.tracers.push({ m, t: time, max: time, thick });
   }
-  private bolt(name: string) { return this.models.thing(name); }
+  bolt(name: string) { return this.models.thing(name); }
   /** Sender et synlig skudd av gårde. */
-  private launch(s: Style, a: Vector3, x: number, y: number, z: number, color = s.color, thick = s.thick) {
+  launch(s: Style, a: Vector3, x: number, y: number, z: number, color = s.color, thick = s.thick) {
     const d = new Vector3(x - a.x, y - a.y, z - a.z), far = d.length(); if (far < 0.4) return; d.scaleInPlace(1 / far);
     if (s.kind === 'zap') { this.lightning(a, x, y, z, color, thick, s.stay!); return; }
     if (s.kind === 'beam') {
@@ -433,11 +444,11 @@ export class View {
     this.flying.push({ m, x: a.x, y: a.y, z: a.z, d, left: far, s, len, trail: 0 }); if (this.flying.length > 160) this.flying.shift()!.m.dispose();
     if (s.trail === 'damp') this.tracer(a, x, y, z, 0.035, '#dfe9ee', 0.45);
   }
-  private lightning(a: Vector3, x: number, y: number, z: number, color: string, thick: number, time: number) {
+  lightning(a: Vector3, x: number, y: number, z: number, color: string, thick: number, time: number) {
     const n = Math.max(3, Math.min(12, Math.round(Math.hypot(x - a.x, z - a.z) / 1.6))); let q = a;
     for (let k = 1; k <= n; k++) { const f = k / n, o = k < n ? 0.42 : 0, b = new Vector3(a.x + (x - a.x) * f + rnd(-o, o), a.y + (y - a.y) * f + rnd(-o, o), a.z + (z - a.z) * f + rnd(-o, o)); this.tracer(q, b.x, b.y, b.z, thick, color, time * rnd(0.7, 1.3)); if (k < n && Math.random() < 0.4) this.tracer(b, b.x + rnd(-1.1, 1.1), b.y + rnd(-0.9, 0.9), b.z + rnd(-1.1, 1.1), thick * 0.5, '#efe4ff', time * 0.7); q = b; }
   }
-  private updateShots(dt: number) {
+  updateShots(dt: number) {
     for (let i = this.flying.length - 1; i >= 0; i--) {
       const f = this.flying[i], step = Math.min(f.left, f.s.speed * 0.8 * dt); f.left -= step; f.x += f.d.x * step; f.y += f.d.y * step; f.z += f.d.z * step;
       const back = f.s.kind === 'arrow' ? 0.5 : Math.min(f.len, 9) / 2; f.m.position.set(f.x - f.d.x * back, f.y - f.d.y * back, f.z - f.d.z * back);
@@ -450,7 +461,7 @@ export class View {
     for (let i = this.stuck.length - 1; i >= 0; i--) if ((this.stuck[i].t -= dt) <= 0) this.stuck.splice(i, 1)[0].m.dispose();
   }
   /** Magasinet faller, det nye kommer opp fra hofta, eller patronene legges i én og én. */
-  private reloadPose(p: Player, g: InstancedMesh) {
+  reloadPose(p: Player, g: InstancedMesh) {
     const id = this.sim().gunId(p), w = this.sim().weapon(p), load = LOADS[id], f = 1 - p.reload / w.reload!, ease = (a: number, b: number) => { const t = Math.max(0, Math.min(1, (f - a) / (b - a))); return t * t * (3 - 2 * t); }, s = ease(0, 0.12) * (1 - ease(0.88, 1));
     const jolt = (at: number) => Math.max(0, 1 - Math.abs(f - at) * 22), n = load.kind === 'mag' ? 1 : load.n, key = id + (load.kind === 'mag' ? 'm' : 'i');
     if (this.magKey !== key) { this.mag?.dispose(); this.magKey = key; this.mag = load.kind === 'mag' ? this.models.split(id, this.forged(p), load.part, true) : this.models.thing(load.item); this.mag.parent = g; this.loadStep = 0; }
@@ -464,16 +475,16 @@ export class View {
     }
     return { pitch: (tip ? 0.55 : -0.35) * s + jolt(into) * 0.1, yaw: -1.05 * s, roll: (tip ? 0 : 0.3) * s, side: 0.16 * s, up: 0.14 * s + jolt(into) * 0.03 };
   }
-  private falling: { m: InstancedMesh; v: number; t: number }[] = [];
+  falling: { m: InstancedMesh; v: number; t: number }[] = [];
   forged(p: Player) { const m = this.sim().mods(p, this.sim().gunId(p)); return m.special ? 3 : m.dmg + m.clip + m.reload >= 3 ? 2 : 1; }
   /** Glimt i hånden når man får et nytt våpen. */
-  private grab() { for (let i = 0; i < 12; i++) this.glowPuffs.add(this.gunTip.x, this.gunTip.y, this.gunTip.z, rnd(-1.6, 1.6), rnd(-0.6, 1.8), rnd(-1.6, 1.6), rnd(0.3, 0.55), 0.3, SPARK, 0, 0.2, 0.9); }
-  private flash(p: Vector3, n = 5) { for (let i = 0; i < n; i++) this.bit(p.x, p.y, p.z, rnd(-2, 2), rnd(-1, 2), rnd(-2, 2), rnd(0.04, 0.1), rnd(0.12, 0.28), pick(FIRE)); this.glowPuffs.add(p.x, p.y, p.z, 0, 0, 0, 0.07, n > 6 ? 1.5 : 0.8, FIRE[0], 0, 0.4, 1); if (n > 6) this.bit(p.x, p.y, p.z, rnd(-0.5, 0.5), 0.8, rnd(-0.5, 0.5), 0.6, 0.3, SMOKE[1]); this.light(p.x, p.y + 0.3, p.z, n > 6 ? 2.2 : 1.1, FIRE[1]); }
-  private stream(p: Vector3, yaw: number, pitch: number, range: number, cols = FIRE) {
+  grab() { for (let i = 0; i < 12; i++) this.glowPuffs.add(this.gunTip.x, this.gunTip.y, this.gunTip.z, rnd(-1.6, 1.6), rnd(-0.6, 1.8), rnd(-1.6, 1.6), rnd(0.3, 0.55), 0.3, SPARK, 0, 0.2, 0.9); }
+  flash(p: Vector3, n = 5) { for (let i = 0; i < n; i++) this.bit(p.x, p.y, p.z, rnd(-2, 2), rnd(-1, 2), rnd(-2, 2), rnd(0.04, 0.1), rnd(0.12, 0.28), pick(FIRE)); this.glowPuffs.add(p.x, p.y, p.z, 0, 0, 0, 0.07, n > 6 ? 1.5 : 0.8, FIRE[0], 0, 0.4, 1); if (n > 6) this.bit(p.x, p.y, p.z, rnd(-0.5, 0.5), 0.8, rnd(-0.5, 0.5), 0.6, 0.3, SMOKE[1]); this.light(p.x, p.y + 0.3, p.z, n > 6 ? 2.2 : 1.1, FIRE[1]); }
+  stream(p: Vector3, yaw: number, pitch: number, range: number, cols = FIRE) {
     for (let i = 0; i < 4; i++) { const a = yaw + rnd(-0.16, 0.16), v = range / 0.45 * rnd(0.75, 1.05); this.bit(p.x, p.y, p.z, Math.sin(a) * v, Math.sin(pitch) * v + rnd(-0.6, 0.9), Math.cos(a) * v, rnd(0.3, 0.48), rnd(0.2, 0.5), pick(cols)); }
     if (cols === FROST) for (let i = 0; i < 3; i++) { const a = yaw + rnd(-0.2, 0.2), v = range / 0.4; this.bits.add(p.x, p.y, p.z, Math.sin(a) * v, rnd(-0.4, 1.2), Math.cos(a) * v, 0.42, rnd(0.07, 0.16), FROST[1], 3); }
   }
-  private explode(x: number, y: number, z: number, plasma: boolean) {
+  explode(x: number, y: number, z: number, plasma: boolean) {
     const c = plasma ? PLASMA : FIRE[1];
     this.glowPuffs.add(x, y + 0.4, z, 0, 0, 0, 0.16, 4.5, plasma ? PLASMA : FIRE[0], 0, 0.8, 1); this.light(x, y + 1.4, z, 4, c); this.spots.burn(x, z, rnd(1.3, 1.9));
     for (let i = 0; i < 16; i++) { const a = rnd(0, 6.28), u = rnd(0.4, 1); this.glowPuffs.add(x, y + 0.3, z, Math.cos(a) * 6 * u, rnd(1, 6), Math.sin(a) * 6 * u, rnd(0.25, 0.55), rnd(0.8, 1.7), plasma ? PLASMA : pick(FIRE), 1, 1, 0.85); }
@@ -481,7 +492,7 @@ export class View {
     for (let i = 0; i < 9; i++) { const a = rnd(0, 6.28), u = rnd(0.5, 2.4); this.smoke.add(x, y + 0.5, z, Math.cos(a) * u, rnd(0.8, 2.6), Math.sin(a) * u, rnd(1.1, 2), rnd(1.1, 1.9), SMOKE[0], -0.3, 1.3, 0.6); }
     for (let i = 0; i < 9; i++) this.bits.add(x, y + 0.2, z, rnd(-5, 5), rnd(3, 8), rnd(-5, 5), rnd(0.5, 1), rnd(0.08, 0.2), BROWN, 14);
   }
-  private burst(x: number, y: number, z: number, n: number, v: number, cols: Color3[], size: number, life: number, g = 12) {
+  burst(x: number, y: number, z: number, n: number, v: number, cols: Color3[], size: number, life: number, g = 12) {
     for (let i = 0; i < n; i++) { const a = rnd(0, 6.28), u = rnd(0.2, 1); this.bit(x, y, z, Math.cos(a) * v * u, rnd(0.2, 1) * v, Math.sin(a) * v * u, rnd(life * 0.5, life), rnd(size * 0.5, size), pick(cols), g); }
   }
 
@@ -499,7 +510,7 @@ export class View {
           this.shotN++; if (w.kind === 'hit') for (const [x, y, z] of e.ends) { if (st.every && this.shotN % st.every) this.launch(st, m, x, y, z, '#ffe0a0', 0.03); else this.launch(st, m, x, y, z); }
           if (st.shell) { const c = Color3.FromHexString(st.shell), r = this.pyaw; this.bits.add(m.x - Math.sin(r) * 0.7, m.y + 0.05, m.z - Math.cos(r) * 0.7, -Math.cos(r) * rnd(1.4, 2.4), rnd(1.6, 2.8), Math.sin(r) * rnd(1.4, 2.4), 0.8, 0.065, c, 11); }
         }
-        this.recoil = Math.min(0.22, heavy ? 0.2 : 0.07);
+        this.recoil = Math.min(0.3, heavy ? 0.28 : 0.1); this.kick = Math.min(0.03, this.kick + (heavy ? 0.022 : w.rate > 9 ? 0.0025 : 0.007));
         this.player.arms('2H_Ranged_Shooting', true, 1.6);
         if (e.pid === me) this.shake = Math.max(this.shake, heavy ? 0.3 : w.rate > 9 ? 0.08 : 0.06);
         break;
@@ -513,7 +524,7 @@ export class View {
         const s = sim.structs.get(e.id), v = this.structs.get(e.id); if (!s || !v) break;
         const len = (1.2 + s.lvl * 0.03) * GUNSIZE[s.lvl - 1], high = 1.75 * TALL[s.lvl - 1], side = Math.cos(s.yaw), fwd = Math.sin(s.yaw), m = new Vector3(center(s.x) + fwd * len, high, center(s.z) + side * len); v.kick = 1;
         sfx.play(e.gun, m.x, m.z);
-        if (e.gun === 'flame' || e.gun === 'ice') { const n = sim.volley(s); for (let i = 0; i < n; i++) this.stream(m, s.yaw + (i - (n - 1) / 2) * 0.35, -0.1, sim.range(s), e.gun === 'ice' ? FROST : FIRE); }
+        if (e.gun === 'flame' || e.gun === 'ice') { const n = sim.volley(s); for (let i = 0; i < n; i++) this.stream(m, s.yaw + (i - (n - 1) / 2) * 0.35, -0.1, sim.range(s), e.gun === 'ice' ? FROST : s.spec === 1 ? BLUEFIRE : FIRE); }
         else e.ends.forEach(([x, y, z]: number[], i: number) => { const o = i ? (i % 2 ? 0.2 : -0.2) : 0, a = new Vector3(m.x + side * o, m.y, m.z - fwd * o); if (e.gun === 'volt') { this.lightning(a, x, y, z, '#c9a8ff', 0.05 + s.lvl * 0.012, 0.16); this.light(a.x, a.y, a.z, 1.4, PURPLE); } else this.flash(a, e.gun === 'cannon' ? 8 : 2); if (e.gun === 'mg') this.launch(STYLES.mg, a, x, y, z, MG_COLOR[s.lvl - 1], 0.035 + s.lvl * 0.013); });
         break;
       }
@@ -525,19 +536,20 @@ export class View {
         const m = new Vector3(v.x + Math.sin(v.yaw) * 0.9, 1.2, v.z + Math.cos(v.yaw) * 0.9); sfx.play('rifle', m.x, m.z); this.flash(m, 3); this.tracer(m, e.x + rnd(-0.3, 0.3), e.y, e.z + rnd(-0.3, 0.3), 0.04, '#ff8a70'); break;
       }
       case 'hurt':
-        if (e.amount > 0) { if (Math.random() < 0.6) this.burst(e.x, e.y, e.z, e.crit ? 4 : 2, 2.4, [e.crit || e.armor ? SPARK : BLOOD], 0.13, 0.4); if (e.by === me && e.armor) sfx.play('clank'); if (e.by === me) { this.damageText(e.x, e.y, e.z, e.amount, e.crit); sfx.play(e.crit ? 'crit' : 'hit'); } }
+        if (e.amount > 0) { const q = this.enemies.get(e.id); if (q && (e.by === me || e.amount > 60)) { q.flinch = Math.min(1, q.flinch + (e.crit ? 0.6 : 0.3)); this.glowPuffs.add(e.x, e.y, e.z, 0, 0, 0, 0.09, e.crit ? 1.1 : 0.6, e.crit ? FIRE[0] : IMPACT, 0, 0.8, 1); const n = e.crit ? 6 : e.armor ? 5 : 2; for (let i = 0; i < n; i++) this.glowPuffs.add(e.x, e.y, e.z, rnd(-4, 4), rnd(0, 4.5), rnd(-4, 4), rnd(0.12, 0.3), 0.12, SPARK, 9, 0, 1); if (!e.armor) this.smoke.add(e.x, e.y, e.z, rnd(-0.6, 0.6), 0.6, rnd(-0.6, 0.6), 0.4, 0.4, DUST, 0, 1.6, 0.35); }
+          if (Math.random() < 0.6) this.burst(e.x, e.y, e.z, e.crit ? 4 : 2, 2.4, [e.crit || e.armor ? SPARK : BLOOD], 0.13, 0.4); if (e.by === me && e.armor) sfx.play('clank'); if (e.by === me) { this.damageText(e.x, e.y, e.z, e.amount, e.crit); sfx.play(e.crit ? 'crit' : 'hit'); } }
         break;
       case 'killed': {
         const v = this.enemies.get(e.id); sfx.play(e.type === 'raider' ? 'ouch' : e.type, e.x, e.z); this.burst(e.x, e.y + 0.8, e.z, 8, 3, [DUST, BLOOD], 0.2, 0.6);
         if (e.elite) { sfx.play('bone', e.x, e.z); this.burst(e.x, e.y + 1.2, e.z, 26, 6, [SPARK, FIRE[0]], 0.2, 1, 9); }
-        if (v) { const type = this.types.get(e.id)!; this.enemies.delete(e.id); this.types.delete(e.id); v.gun?.setEnabled(false); v.a.arms(''); v.a.play(type === 'raider' ? 'Death_A' : 'Death', false, 1.2); this.corpses.push({ v, type, t: B.ENEMIES[type].boss ? 5 : 2.6 }); }
+        if (v) { const type = this.types.get(e.id)!; this.enemies.delete(e.id); this.types.delete(e.id); v.gun?.setEnabled(false); v.a.arms(''); v.a.play(type === 'raider' ? 'Death_A' : 'Death', false, 1.2); this.corpses.push({ v, type, t: B.ENEMIES[type].boss ? 5 : 2.8, x: 0, z: 0, land: B.ENEMIES[type].boss ? 0.9 : 0.45, side: Math.random() < 0.5 ? 1 : -1 }); const c = this.corpses.at(-1)!, dx = v.x - this.px, dz = v.z - this.pz, d = Math.hypot(dx, dz) || 1, push = B.ENEMIES[type].r > 1 ? 0.8 : 3.4; if (e.by === me) { c.x = dx / d * push; c.z = dz / d * push; } }
         break;
       }
       case 'dug': sfx.play('dug', e.x, e.z); sfx.play('digger', e.x, e.z); this.burst(e.x, 0.2, e.z, 16, 4.5, [DUST, BROWN, BROWN], 0.35, 0.9); break;
       case 'stomp': sfx.play('boom', e.x, e.z); this.burst(e.x, 0.2, e.z, 20, 6, [DUST], 0.5, 0.8); this.shake = Math.max(this.shake, 0.5 / (1 + Math.hypot(e.x - this.px, e.z - this.pz) / 9)); break;
       case 'attack': { const v = this.enemies.get(e.id); if (v) v.attack = e.type === 'raider' ? 0 : 0.75; if (e.type !== 'raider' && v) sfx.play(e.type, v.x, v.z); break; }
       case 'spawn': if (B.ENEMIES[e.type as B.EnemyType].boss) { const n = sim.enemies.get(e.id)!; sfx.play(e.type, n.x * 0.4, n.z * 0.4); this.shake = 0.5; } break;
-      case 'boom': sfx.play('boom', e.x, e.z); this.explode(e.x, e.y, e.z, e.look === 'plasma'); if (e.look === 'mine') this.spots.burn(e.x, e.z, 2.4); this.shake = Math.max(this.shake, 0.4 / (1 + Math.hypot(e.x - this.px, e.z - this.pz) / 8)); break;
+      case 'boom': sfx.play('boom', e.x, e.z); this.explode(e.x, e.y, e.z, e.look === 'plasma'); if (e.look === 'bomb' || e.look === 'napalm') for (let i = 0; i < 3; i++) { const a = i * 2.1; this.explode(e.x + Math.cos(a) * 1.8, e.y, e.z + Math.sin(a) * 1.8, false); } if (e.look === 'mine') this.spots.burn(e.x, e.z, 2.4); this.shake = Math.max(this.shake, 0.4 / (1 + Math.hypot(e.x - this.px, e.z - this.pz) / 8)); break;
       case 'structhit': { const s = sim.structs.get(e.id); if (s) { sfx.play('structhit', center(s.x), center(s.z)); this.burst(center(s.x), 1, center(s.z), 5, 3, [BROWN, DUST], 0.18, 0.5); } break; }
       case 'destroyed': sfx.play('destroyed', e.x, e.z); this.burst(e.x, 0.8, e.z, 26, 5, [BROWN, DUST, ...SMOKE], 0.45, 0.9); break;
       case 'corehit': sfx.play('corehit', 0, 0); this.burst(0, 2.5, 0, 6, 4, [CYAN], 0.2, 0.5); break;
@@ -549,17 +561,18 @@ export class View {
       case 'pickup': sfx.play('detach'); this.grab(); break;
       case 'won': sfx.play('cleared'); break;
     }
+    this.extras.event(e, me);
   }
 
   update(dt: number, alpha: number, prev: { x: number; y: number; z: number }, me: number, aiming: boolean) {
     const sim = this.sim(), k = 1 - Math.exp(-dt * 16), p = sim.players.get(me)!;
     this.crystal.rotation.y += dt * (sim.phase === 'wave' ? 1.6 : 0.6); this.crystal.position.y = 2.2 + Math.sin(performance.now() / 700) * 0.12;
-    this.updatePlayer(p, dt, alpha, prev, aiming); this.lively(dt);
+    this.updatePlayer(p, dt, alpha, prev, aiming); this.lively(dt); this.extras.update(dt); this.meleeT -= dt; this.throwT -= dt;
     // Fiender
     for (const e of sim.enemies.values()) this.updateEnemy(e, dt, k);
     for (const [id, v] of this.enemies) if (!sim.enemies.has(id)) this.release(id, v);
     for (const [id, c] of this.crowns) if (!sim.enemies.has(id)) { c.dispose(); this.crowns.delete(id); }
-    for (let i = this.corpses.length - 1; i >= 0; i--) { const c = this.corpses[i]; c.t -= dt; if (c.v.a instanceof Flyer) { c.v.a.tick(dt); const r = c.v.a.root.position; r.y = Math.max(c.t < 0.8 ? -2 : 0.25, r.y - dt * (c.t < 0.8 ? 1.6 : 7)); } else if (c.t < 0.8) c.v.a.root.position.y -= dt * (B.ENEMIES[c.type].boss ? 3 : 1.6); if (c.t <= 0) { c.v.a.show(false); this.pool.get(c.type)!.push(c.v); this.corpses.splice(i, 1); } }
+    for (let i = this.corpses.length - 1; i >= 0; i--) { const c = this.corpses[i]; c.t -= dt; { const q = c.v.a.root.position, d = B.ENEMIES[c.type], f = Math.exp(-dt * 5); q.x += c.x * dt; q.z += c.z * dt; c.x *= f; c.z *= f; if (c.land > 0 && (c.land -= dt) <= 0) { const n = d.r > 1 ? 16 : 6; this.burst(q.x, 0.15, q.z, n, d.r > 1 ? 4 : 2, [DUST], d.r > 1 ? 0.5 : 0.25, 0.7); if (d.r > 0.9) { this.sfx.play('thud', q.x, q.z); this.shake = Math.max(this.shake, (d.boss ? 0.6 : 0.2) / (1 + Math.hypot(q.x - this.px, q.z - this.pz) / 9)); } } if (!HUMANS.includes(c.type) && !d.fly) c.v.a.root.rotation.z += (c.side * 0.22 - c.v.a.root.rotation.z) * Math.min(1, dt * 5); } if (c.v.a instanceof Flyer) { c.v.a.tick(dt); const r = c.v.a.root.position; r.y = Math.max(c.t < 0.8 ? -2 : 0.25, r.y - dt * (c.t < 0.8 ? 1.6 : 7)); } else if (c.t < 0.8) c.v.a.root.position.y -= dt * (B.ENEMIES[c.type].boss ? 3 : 1.6); if (c.t <= 0) { c.v.a.show(false); this.pool.get(c.type)!.push(c.v); this.corpses.splice(i, 1); } }
     for (const s of sim.structs.values()) this.updateStruct(s, dt);
     for (const id of this.structs.keys()) if (!sim.structs.has(id)) this.dropStruct(id);
     this.sync(sim.shells, this.shells, (s: Shell, m) => { const kind = s.look === 'cluster' ? 'granat' : s.look === 'grenade' ? 'granat' : s.look;
@@ -575,7 +588,7 @@ export class View {
     this.updateShots(dt);
     for (let i = this.falling.length - 1; i >= 0; i--) { const f = this.falling[i]; f.t -= dt; f.v -= 14 * dt; f.m.position.y = Math.max(0.12, f.m.position.y + f.v * dt); if (f.m.position.y > 0.13) f.m.rotation.x += dt * 5; if (f.t <= 0) { f.m.dispose(); this.falling.splice(i, 1); } }
     const cam = this.scene.activeCamera!.getWorldMatrix().m; shared.time = (shared.time + dt) % 3600; this.lamp.intensity *= Math.exp(-dt * 13); if (this.lamp.intensity < 0.02) this.lamp.intensity = 0;
-    this.heart.intensity = 0.8 + Math.sin(shared.time * 2) * 0.15;
+    this.heart.intensity = 0.8 + Math.sin(shared.time * 2) * 0.15 + this.extras.night * 0.9;
     for (const v of this.enemies) { const e = sim.enemies.get(v[0]); if (!e || e.under) continue; const d = B.ENEMIES[e.type]; if (!this.shadow || d.fly) this.spots.put(v[1].x, v[1].z, d.r * (d.fly ? 2.6 : 3.4), d.fly ? 0.4 : 0.5); }
     if (!this.shadow) this.spots.put(this.px, this.pz, 1.7, 0.5);
     for (const t of sim.structs.values()) if (!B.isTrap(t.type)) this.spots.put(center(t.x), center(t.z), 3.3, 0.55);
@@ -583,17 +596,19 @@ export class View {
     this.sun.position.set(this.px + 33, 60, this.pz - 25);
     this.shake = Math.max(0, this.shake - dt * 1.4);
   }
-  private sync<T, M extends InstancedMesh>(from: Map<number, T>, to: Map<number, M>, f: (t: T, m?: M) => M) {
+  sync<T, M extends InstancedMesh>(from: Map<number, T>, to: Map<number, M>, f: (t: T, m?: M) => M) {
     for (const [id, t] of from) to.set(id, f(t, to.get(id)));
     for (const [id, m] of to) if (!from.has(id)) { m.dispose(); to.delete(id); }
   }
-  private updatePlayer(p: Player, dt: number, a: number, prev: { x: number; y: number; z: number }, aiming: boolean) {
+  updatePlayer(p: Player, dt: number, a: number, prev: { x: number; y: number; z: number }, aiming: boolean) {
     const jump = Math.hypot(p.x - prev.x, p.z - prev.z) > 3;
     this.px = jump ? p.x : prev.x + (p.x - prev.x) * a; this.py = prev.y + (p.y - prev.y) * a; this.pz = jump ? p.z : prev.z + (p.z - prev.z) * a;
     const act = this.player, i = p.input; act.root.position.set(this.px, this.py, this.pz);
     this.pyaw = lerpAngle(this.pyaw, i.yaw, 1 - Math.exp(-dt * 18)); act.root.rotation.y = this.pyaw;
     this.me = p.id; this.recoil *= Math.exp(-dt * 18);
     { const hit = this.sim().ray(i.ox, i.oy, i.oz, i.dx, i.dy, i.dz, 60); this.aimAt.set(i.ox + i.dx * hit.d, i.oy + i.dy * hit.d, i.oz + i.dz * hit.d); }
+    act.root.rotation.x = 0;
+    if (p.roll > 0 && p.dead <= 0) { const f = 1 - p.roll / ROLL.time, a = f * 6.2832, h = 0.75, yaw = Math.atan2(p.rollX, p.rollZ); act.arms(''); act.play('Dodge_Forward', false, 1.4); act.root.rotation.set(a, yaw, 0); act.root.position.set(this.px - Math.sin(a) * h * Math.sin(yaw), this.py + h - Math.cos(a) * h, this.pz - Math.sin(a) * h * Math.cos(yaw)); if (Math.random() < dt * 40) this.smoke.add(this.px, 0.15, this.pz, rnd(-0.5, 0.5), 0.5, rnd(-0.5, 0.5), 0.6, 0.5, DUST, 0, 1.4, 0.5); return; }
     if (p.dead > 0) { act.arms(''); act.play('Death_A', false); return; }
     const own = this.sim().gunId(p), fl = this.forged(p), load = LOADS[own], out = !p.held && p.reload > 0 && load.kind === 'mag' && p.reload / this.sim().weapon(p).reload! < 0.88 && p.reload / this.sim().weapon(p).reload! > 0.27, key = p.held ? p.held.type + p.held.lvl : own + fl + (out ? 'x' : '');
     if (key !== this.playerGunKey) {
@@ -608,32 +623,39 @@ export class View {
       act.play(f < -0.5 ? 'Walking_Backwards' : Math.abs(r) > 0.75 ? (r > 0 ? 'Running_Strafe_Right' : 'Running_Strafe_Left') : 'Running_A', true, v * (f < -0.5 ? 1.6 : 1.05));
       if (p.y === 0 && i.sprint && Math.random() < dt * 14) this.bit(this.px, 0.1, this.pz, rnd(-0.6, 0.6), 0.8, rnd(-0.6, 0.6), 0.35, 0.16, DUST);
     }
-    if (p.reload > 0) return;
+    if (this.meleeT > 0 || this.throwT > 0 || p.reload > 0) return;
     if (i.repair) act.arms('Interact'); else if (!i.fire || aiming || act.upper !== '2H_Ranged_Shooting') act.arms(i.fire ? act.upper || '2H_Ranged_Aiming' : '2H_Ranged_Aiming');
   }
-  private updateEnemy(e: Enemy, dt: number, k: number) {
+  updateEnemy(e: Enemy, dt: number, k: number) {
     let v = this.enemies.get(e.id);
-    if (!v) { v = this.pool.get(e.type)!.pop() ?? this.makeEnemy(e.type); v.a.show(true); v.y = e.under ? -3 : e.y; v.x = e.x; v.z = e.z; v.yaw = e.yaw; v.attack = 0; v.a.root.scaling.setAll(SCALE[e.type] * (B.ENEMIES[e.type].boss ? 1 : 0.9 + (e.id * 0.618 % 1) * 0.24) * (e.elite ? 1.22 : 1)); this.enemies.set(e.id, v); this.types.set(e.id, e.type); }
+    if (!v) { v = this.pool.get(e.type)!.pop() ?? this.makeEnemy(e.type); v.a.show(true); v.y = e.under ? -3 : e.y; v.x = e.x; v.z = e.z; v.yaw = e.yaw; v.attack = 0; v.flinch = v.tilt = 0; v.a.root.rotation.set(0, 0, 0); v.a.root.scaling.setAll(SCALE[e.type] * (B.ENEMIES[e.type].boss ? 1 : 0.9 + (e.id * 0.618 % 1) * 0.24) * (e.elite ? 1.22 : 1)); this.enemies.set(e.id, v); this.types.set(e.id, e.type); }
     v.x += (e.x - v.x) * k; v.z += (e.z - v.z) * k; v.yaw = lerpAngle(v.yaw, e.yaw, k); v.attack -= dt;
     v.y += ((e.under ? -3 : e.y) - v.y) * (1 - Math.exp(-dt * (e.under ? 16 : 9))); v.a.root.position.set(v.x, v.y, v.z);
     if (e.under && Math.random() < dt * 40) { const a = rnd(0, 6.28); this.bits.add(v.x + Math.cos(a) * 0.6, 0.1, v.z + Math.sin(a) * 0.6, rnd(-0.8, 0.8), rnd(1, 2.6), rnd(-0.8, 0.8), 0.5, rnd(0.15, 0.32), BROWN, 9); if (Math.random() < 0.4) this.bit(v.x, 0.2, v.z, 0, 0.8, 0, 0.6, 0.4, DUST); }
     if (v.a instanceof Flyer) v.a.tick(dt); v.a.root.rotation.y = v.yaw;
+    { const D = B.ENEMIES[e.type], big = D.r > 1 ? 0.35 : 1; v.flinch = Math.max(0, v.flinch - dt * 3.2); v.tilt += ((e.stun > 0 ? 0.32 * big : 0) - v.tilt) * Math.min(1, dt * 9); v.a.root.rotation.x = -(Math.sin(Math.min(1, v.flinch) * 1.57) * 0.26 * big) - v.tilt * 0.5; v.a.root.rotation.z = v.tilt * Math.sin(shared.time * 11);
+      if (e.type === 'gold' && Math.random() < dt * 40) this.glowPuffs.add(v.x + rnd(-0.6, 0.6), rnd(0.2, 1.8), v.z + rnd(-0.6, 0.6), 0, 0.8, 0, 0.8, 0.16, FIRE[0], 0, 0, 1);
+      if ((e.brave > 0 || e.type === 'alpha') && Math.random() < dt * (e.type === 'alpha' ? 26 : 8)) { const a = rnd(0, 6.28), r = D.r * 1.2; this.glowPuffs.add(v.x + Math.cos(a) * r, v.y + 0.15, v.z + Math.sin(a) * r, 0, 1.6, 0, 0.6, 0.2, FIRE[2], 0, 0, 1); }
+      if (e.ward > 0) for (let i = 0; i < 2; i++) if (Math.random() < dt * 60) { const a = rnd(0, 6.28), h = rnd(0.2, D.height); this.glowPuffs.add(v.x + Math.cos(a) * D.r * 1.6, v.y + h, v.z + Math.sin(a) * D.r * 1.6, 0, 0.4, 0, 0.4, 0.35, PURPLE, 0, 0, 1); }
+      if (e.type === 'spitter' && Math.random() < dt * 4) this.glowPuffs.add(v.x + Math.sin(v.yaw) * 1.1, 1.5, v.z + Math.cos(v.yaw) * 1.1, 0, -1.2, 0, 0.6, 0.12, ACIDGREEN, 2, 0, 1);
+      if (e.moving && !e.under && !D.fly && D.r > 0.9) { const beat = D.boss ? 0.62 : 0.5, n = Math.floor((shared.time + e.id * 0.37) / beat); if (n !== v.step) { v.step = n; const d = Math.hypot(v.x - this.px, v.z - this.pz); if (d < 40) this.sfx.play(D.boss ? 'bigstep' : 'step', v.x, v.z); this.burst(v.x, 0.1, v.z, D.boss ? 5 : 2, 1.6, [DUST], D.boss ? 0.4 : 0.22, 0.6); if (D.boss && d < 22) this.shake = Math.max(this.shake, 0.16 * (1 - d / 22)); } } }
     if (e.elite) { let c = this.crowns.get(e.id); if (!c) this.crowns.set(e.id, c = this.models.thing('krone')); const d = B.ENEMIES[e.type], part = d.parts.at(-1)!; c.setEnabled(!e.under); c.scaling.setAll(d.boss ? 1.6 : d.r > 1 ? 1.3 : 0.8); c.position.set(v.x + Math.sin(v.yaw) * part.f * 1.2, v.y + d.height * 1.28 + 0.15 + Math.sin(shared.time * 3) * 0.06, v.z + Math.cos(v.yaw) * part.f * 1.2); c.rotation.y = shared.time * 1.5; if (!e.under && Math.random() < dt * 12) this.glowPuffs.add(v.x + rnd(-d.r, d.r), v.y + rnd(0.2, d.height), v.z + rnd(-d.r, d.r), 0, 0.7, 0, 0.7, 0.13, SPARK, 0, 0, 1); }
     if (e.type === 'raider') { v.a.arms(e.moving ? '2H_Ranged_Aiming' : '2H_Ranged_Shooting'); v.a.play(e.moving ? 'Running_A' : 'Idle', true, 0.75); }
     else if (v.attack > 0) v.a.play('Attack', true, B.ENEMIES[e.type].boss ? 1 : 1.3);
-    else v.a.play(e.moving ? (e.type === 'raptor' || e.type === 'digger' ? 'Run' : 'Walk') : 'Idle', true, e.type === 'raptor' ? 1.3 : e.type === 'trike' || e.type === 'stego' ? 1.5 : 1.2);
+    else v.a.play(e.moving ? (['raptor', 'digger', 'spitter', 'alpha', 'gold'].includes(e.type) ? 'Run' : 'Walk') : 'Idle', true, e.type === 'gold' ? 1.9 : e.type === 'raptor' ? 1.3 : e.type === 'trike' || e.type === 'stego' ? 1.5 : 1.2);
     if (e.slow > 0 && Math.random() < dt * 14) this.bit(v.x + rnd(-0.6, 0.6), v.y + rnd(0.3, B.ENEMIES[e.type].height * 0.7), v.z + rnd(-0.6, 0.6), 0, -0.4, 0, 0.5, 0.14, pick(FROST));
     if (e.burn > 0 && Math.random() < dt * 25) { const h = B.ENEMIES[e.type].height, r = B.ENEMIES[e.type].r; this.bit(v.x + rnd(-r, r), v.y + rnd(0.3, h * 0.8), v.z + rnd(-r, r), 0, 2, 0, 0.4, 0.3, pick(FIRE)); }
   }
-  private updateStruct(s: Struct, dt: number) {
+  updateStruct(s: Struct, dt: number) {
     const sim = this.sim(), x = center(s.x), z = center(s.z), links = B.isWall(s.type) ? sim.links(s) : s.type === 'gate' ? (sim.gateAlongX(s.x, s.z) ? 1 : 0) : 0;
-    let v = this.structs.get(s.id);
-    if (v && (v.lvl !== s.lvl || v.hasGun !== s.gun || v.links !== links || v.spent !== s.open && s.type === 'mine')) { this.dropStruct(s.id); v = undefined; }
+    let v = this.structs.get(s.id); const hf = s.hp / sim.structHp(s), hurt = B.isTrap(s.type) ? 0 : hf < 0.33 ? 2 : hf < 0.66 ? 1 : 0;
+    if (v && (v.hurt !== hurt || v.lvl !== s.lvl || v.hasGun !== s.gun || v.links !== links || v.spent !== s.open && s.type === 'mine')) { this.dropStruct(s.id); v = undefined; }
     if (!v) {
-      const base = this.models.struct(s.type, s.lvl, links, s.type === 'mine' && s.open); base.position.set(x, 0, z); this.cast(base);
-      v = { spent: s.open, base, orbs: [], arrow: null, pop: 0, links, leaves: [], swing: s.open ? 1 : 0, pivot: null, gun: null, lvl: s.lvl, hasGun: s.gun, kick: 0, yaw: s.yaw, drop: 1 };
+      const base = this.models.struct(s.type, s.lvl, links, s.type === 'mine' && s.open, hurt); base.position.set(x, 0, z); this.cast(base);
+      v = { hurt, spent: s.open, base, orbs: [], arrow: null, pop: 0, links, leaves: [], swing: s.open ? 1 : 0, pivot: null, gun: null, lvl: s.lvl, hasGun: s.gun, kick: 0, yaw: s.yaw, drop: 1 };
       if (s.gun) { v.pivot = new TransformNode('tårn'); v.pivot.position.set(x, 1.7 * TALL[s.lvl - 1], z); v.gun = this.models.gun(s.type as B.GunType, s.lvl); v.gun.scaling.setAll(GUNSIZE[s.lvl - 1]); v.gun.parent = v.pivot; this.cast(v.gun); }
       if (B.isGun(s.type) && s.lvl === 5) for (let i = 0; i < 3; i++) v.orbs.push(this.models.get('krystallkule', () => this.models.merge('krystallkule', [this.models.cyl(0.12, 0.005, 0.2, 5, '#5fd0e8', { at: [0, -0.1, 0] }), this.models.cyl(0.005, 0.12, 0.26, 5, '#bff0ff', { at: [0, 0.13, 0] })])));
+      if (s.type === 'catapult') { v.pivot = new TransformNode('arm'); v.pivot.parent = base; v.pivot.position.set(0, 1.45, 0.16); v.gun = this.models.catapultArm(s.lvl); v.gun.parent = v.pivot; this.cast(v.gun); }
       if (s.type === 'gate') {
         if (!links) base.rotation.y = Math.PI / 2;
         for (const side of [1, -1]) { const hinge = new TransformNode('hengsel'), leaf = this.models.leaf(s.lvl); hinge.parent = base; hinge.position.x = side * 0.76; leaf.parent = hinge; if (side > 0) leaf.rotation.y = Math.PI; this.cast(leaf); v.leaves.push(hinge); }
@@ -660,12 +682,13 @@ export class View {
     else if (s.type === 'fence' && near && Math.random() < dt * 1.6) this.lightning(new Vector3(x + rnd(-0.9, 0.9), rnd(0.4, 1.7), z), x + rnd(-0.9, 0.9), rnd(0.4, 1.7), z, '#8fefff', 0.025, 0.09);
     else if (s.type === 'mine' && !s.open && near && t % 1.4 < dt) this.glowPuffs.add(x, 0.34, z, 0, 0, 0, 0.45, 0.5, FIRE[2], 0, 0, 1);
     if (v.leaves.length) { v.swing += ((s.open ? 1 : 0) - v.swing) * (1 - Math.exp(-dt * 9)); v.leaves[0].rotation.y = -v.swing * 1.65; v.leaves[1].rotation.y = v.swing * 1.65; }
-    if (v.pivot && v.gun) { v.kick = Math.max(0, v.kick - dt * 9); v.yaw = lerpAngle(v.yaw, s.yaw, 1 - Math.exp(-dt * 20)); v.pivot.rotation.set(-s.pitch, v.yaw, 0); v.gun.position.z = -v.kick * (s.type === 'cannon' ? 0.3 : 0.08); }
+    if (s.type === 'catapult') { v.kick = Math.max(0, v.kick - dt * 0.9); v.yaw = lerpAngle(v.yaw, s.yaw, 1 - Math.exp(-dt * 6)); v.base.rotation.y = v.yaw; const f = 1 - v.kick; v.pivot!.rotation.x = v.kick <= 0 ? 0 : f < 0.12 ? f / 0.12 * 1.9 : 1.9 * (1 - (f - 0.12) / 0.88); }
+    else if (v.pivot && v.gun) { v.kick = Math.max(0, v.kick - dt * 9); v.yaw = lerpAngle(v.yaw, s.yaw, 1 - Math.exp(-dt * 20)); v.pivot.rotation.set(-s.pitch, v.yaw, 0); v.gun.position.z = -v.kick * (s.type === 'cannon' ? 0.3 : 0.08); }
     if (s.type === 'ice' && near && Math.random() < dt * 5) this.smoke.add(x + rnd(-0.6, 0.6), 1.7, z + rnd(-0.6, 0.6), 0, -0.5, 0, 1.2, 0.4, WHITE, 0, 1, 0.25); if (s.type === 'volt' && near && Math.random() < dt * 2) this.lightning(new Vector3(x + rnd(-0.4, 0.4), 2.4 * TALL[s.lvl - 1], z + rnd(-0.4, 0.4)), x + rnd(-0.7, 0.7), 1.7, z + rnd(-0.7, 0.7), '#c9a8ff', 0.025, 0.09);
     if (s.lvl === 5 && B.isGun(s.type) && Math.random() < dt * 3) this.bit(x + rnd(-0.8, 0.8), rnd(0.4, 1.4), z + rnd(-0.8, 0.8), 0, 0.9, 0, 0.8, 0.07, CYAN);
     if (s.hp < sim.structHp(s) * 0.35 && Math.random() < dt * 7) this.bit(x + rnd(-0.5, 0.5), 1.5, z + rnd(-0.5, 0.5), 0.3, 1.6, 0, 1.1, 0.35, pick(SMOKE));
   }
-  private updateBars() {
+  updateBars() {
     const sim = this.sim(), cam = this.scene.activeCamera!; let n = 0;
     const inv = cam.getWorldMatrix().m, rx = inv[0], ry = inv[1], rz = inv[2], ux = inv[4], uy = inv[5], uz = inv[6], fx = inv[8], fy = inv[9], fz = inv[10];
     const quad = (x: number, y: number, z: number, w: number, h: number, dx: number, c: number[]) => {
@@ -674,7 +697,7 @@ export class View {
       m[o + 12] = x + rx * dx; m[o + 13] = y + ry * dx; m[o + 14] = z + rz * dx; m[o + 15] = 1; this.barCols.set(c, n * 4); n++;
     };
     const bar = (x: number, y: number, z: number, w: number, f: number, c: number[]) => { quad(x, y, z, w + 0.08, 0.2, 0, [0.08, 0.1, 0.1, 1]); quad(x + fx * 0.03, y + fy * 0.03, z + fz * 0.03, w * f, 0.12, -w * (1 - f) / 2 * 1, c); };
-    for (const e of sim.enemies.values()) if (e.hp < e.max && !e.under) { const v = this.enemies.get(e.id); if (v) bar(v.x, v.y + B.ENEMIES[e.type].height + 0.7, v.z, B.ENEMIES[e.type].boss ? 3 : B.ENEMIES[e.type].r > 1 ? 1.8 : 1.1, Math.max(0, e.hp / e.max), e.elite ? [1, 0.78, 0.2, 1] : [0.93, 0.36, 0.25, 1]); }
+    for (const e of sim.enemies.values()) if (e.hp < e.max && !e.under) { const v = this.enemies.get(e.id); if (v) bar(v.x, v.y + B.ENEMIES[e.type].height + 0.7, v.z, B.ENEMIES[e.type].boss ? 3 : B.ENEMIES[e.type].r > 1 ? 1.8 : 1.1, Math.max(0, e.hp / e.max), e.elite || e.type === 'gold' ? [1, 0.78, 0.2, 1] : [0.93, 0.36, 0.25, 1]); }
     for (const s of sim.structs.values()) { const f = s.hp / sim.structHp(s); if (f < 0.995) bar(center(s.x), B.isGun(s.type) ? 2.75 * TALL[s.lvl - 1] : B.isTrap(s.type) ? 0.9 : 2.9, center(s.z), 1.4, f, f < 0.35 ? [0.95, 0.65, 0.2, 1] : [0.5, 0.85, 0.5, 1]); }
     if (!n) { this.barMats.fill(0, 0, 15); this.barMats[15] = 1; n = 1; }
     this.bars.thinInstanceCount = n;

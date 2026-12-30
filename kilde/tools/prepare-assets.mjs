@@ -5,11 +5,11 @@ import { prune, dedup, joinPrimitives, resample, textureCompress } from '@gltf-t
 import { mkdirSync } from 'node:fs';
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS);
 mkdirSync('assets/models', { recursive: true });
-const HUMAN = ['Idle', 'Running_A', 'Walking_Backwards', 'Running_Strafe_Left', 'Running_Strafe_Right', '2H_Ranged_Aiming', '2H_Ranged_Shooting', '2H_Ranged_Reload', 'Death_A', 'Interact', 'Jump_Idle'];
+const HUMAN = ['Idle', 'Running_A', 'Walking_Backwards', 'Running_Strafe_Left', 'Running_Strafe_Right', '2H_Ranged_Aiming', '2H_Ranged_Shooting', '2H_Ranged_Reload', 'Death_A', 'Interact', 'Jump_Idle', 'Dodge_Forward', '2H_Melee_Attack_Slice', 'Throw'];
 const jobs = [
   ['TRex', ['Attack', 'Death', 'Idle', 'Run', 'Walk']], ['Triceratops', ['Attack', 'Death', 'Idle', 'Run', 'Walk']], ['Velociraptor', ['Attack', 'Death', 'Idle', 'Run', 'Walk']],
   ...['Stegosaurus', 'Apatosaurus', 'Parasaurolophus'].map(n => [n, ['Attack', 'Death', 'Idle', 'Run', 'Walk']]),
-  ['Rogue', HUMAN, ['Rogue_']], ['Barbarian', HUMAN, ['Barbarian_Arm', 'Barbarian_Body', 'Barbarian_Head', 'Barbarian_Leg', 'Barbarian_Hat']],
+  ['Rogue', HUMAN, ['Rogue_']], ['Knight', HUMAN, ['Knight_']], ['Mage', HUMAN, ['Mage_']], ['Barbarian', HUMAN, ['Barbarian_Arm', 'Barbarian_Body', 'Barbarian_Head', 'Barbarian_Leg', 'Barbarian_Hat']],
 ];
 for (const [name, anims, keep] of jobs) {
   const doc = await io.read(`assets/source/${name}.glb`), root = doc.getRoot(), buffer = root.listBuffers()[0];

@@ -48,6 +48,7 @@ export const GROUPS: Record<string, { name: string; color: string; box: [number,
   base: { name: 'Base', color: '#8fd08a', box: [5.65, 0, 8.35, 3.05] }, mur: { name: 'Murer', color: '#c2b28a', box: [8.8, 0.35, 12, 2.4] },
   tower: { name: 'Tårn', color: '#f0a63c', box: [8.15, 3.1, 12.35, 5.95] },
   eco: { name: 'Skrap og erfaring', color: '#e8d25a', box: [5.65, 5.4, 8.35, 8.55] }, felle: { name: 'Feller', color: '#e88a6a', box: [8.8, 6.45, 12, 9.1] }, stotte: { name: 'Støtte', color: '#7fe3c5', box: [5.65, 8.8, 8.35, 10.1] },
+  spesial: { name: 'Støttetårn', color: '#8fc4f0', box: [12.75, 9.75, 15.05, 11.05] },
   mester: { name: 'Mesterskap', color: '#ffd76a', box: [8.8, 9.3, 12.6, 10.6] },
   mg: { name: 'Maskingevær', color: '#d9c08a', box: [12.75, 0, 15.05, 1.3] }, cannon: { name: 'Kanon', color: '#b8bcb4', box: [12.75, 1.95, 15.05, 3.25] }, flame: { name: 'Flammekaster', color: '#f08a4a', box: [12.75, 3.9, 15.05, 5.2] },
   ice: { name: 'Frosttårn', color: '#9fe0f5', box: [12.75, 5.85, 15.05, 7.15] }, volt: { name: 'Lyntårn', color: '#c9a8ff', box: [12.75, 7.8, 15.05, 9.1] },
@@ -86,6 +87,9 @@ export const TECH: Tech[] = [
   T('flamelen', 'flame', 'range', 'Lengre flammer', '+12 % rekkevidde på flammekastere', 2, 1, 3, 13.3, 4.45, ['trate'], 12.55), T('flameburn', 'flame', 'flame', 'Seig brann', '+40 % skade fra brann', 3, 1, 5, 14.45, 4.45, ['flamelen']),
   U('ice', 'ice', 'Frosttårn', 'Nytt tårn som bremser alle den treffer', 2, 4, 13.3, 6.4, ['trange'], 12.55), T('icecold', 'ice', 'snow', 'Dyp kulde', 'Fiendene blir enda tregere, og lenger', 2, 1, 6, 14.45, 6.4, ['ice']),
   U('volt', 'volt', 'Lyntårn', 'Nytt tårn med lyn som hopper mellom fiender', 3, 8, 13.3, 8.35, ['trange'], 12.55), T('voltjump', 'volt', 'chain', 'Lengre hopp', 'Lynet hopper til én fiende til', 3, 1, 9, 14.45, 8.35, ['volt']),
+
+  U('light', 'spesial', 'Lyskaster', 'Nytt bygg. Tårnene rundt ser like langt om natten, og fiender i lyset tar mer skade fra tårn', 1, 4, 13.3, 10.3, ['trange'], 12.55),
+  U('catapult', 'spesial', 'Katapult', 'Nytt bygg som kaster stein på flokker langt unna', 3, 9, 14.45, 10.3, ['light']),
 
   T('mown', 'mester', 'dmg', 'Mesterskytter', '+3 % skade med alle våpen du holder', 15, 3, 12, 8.75, 0.15 + 9.7, ['start'], 8.6),
   T('mtower', 'mester', 'star', 'Mesterbygger', '+3 % skade fra alle tårn', 15, 3, 12, 9.85, 9.85, ['mown']),

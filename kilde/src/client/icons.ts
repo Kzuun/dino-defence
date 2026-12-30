@@ -1,7 +1,7 @@
 /** Ikoner tegnet i koden, og små bilder av våpen og bygg laget av de samme modellene som i spillet. */
 import type { InstancedMesh } from '@babylonjs/core/Meshes/instancedMesh';
 import type { GunId } from '../core/arsenal.ts';
-import { isGun, isTrap, type StructType } from '../core/balance.ts';
+import { isGun, isTrap, type EnemyType, type StructType } from '../core/balance.ts';
 import { GUNSIZE, TALL } from './shapes.ts';
 import type { Models } from './models.ts';
 
@@ -21,7 +21,7 @@ export const hasIcon = (id: string) => id in ICONS;
 let models: Models | null = null; const cache = new Map<string, string>();
 export const useModels = (m: Models) => { models = m; };
 /** Tegner trekantene fra modellen bakerst først på et lite lerret. */
-function draw(list: { m: InstancedMesh; at?: [number, number, number]; k?: number }[], yaw: number, tilt: number, W: number, H: number): string {
+function draw(list: { m: InstancedMesh | ReturnType<Models['beast']>[0]; at?: [number, number, number]; k?: number }[], yaw: number, tilt: number, W: number, H: number): string {
   const cy = Math.cos(yaw), sy = Math.sin(yaw), ct = Math.cos(tilt), st = Math.sin(tilt), tri: { z: number; p: number[]; c: string }[] = []; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
   for (const { m, at = [0, 0, 0], k = 1 } of list) {
     const src = m.sourceMesh, p = src.getVerticesData('position')!, c = src.getVerticesData('color')!, I = src.getIndices()!;
@@ -39,6 +39,7 @@ function draw(list: { m: InstancedMesh; at?: [number, number, number]; k?: numbe
   return cv.toDataURL();
 }
 export function gunPic(id: GunId, forged = 1): string { const k = `${id}${forged}`; let u = cache.get(k); if (!u) cache.set(k, u = draw([{ m: models!.gun(id, forged) }], -Math.PI / 2 + 0.28, 0.24, 240, 120)); return u; }
+export function beastPic(t: string): string { let u = cache.get('dyr' + t); if (!u) cache.set('dyr' + t, u = draw(models!.beast(t as EnemyType).map(m => ({ m })), 0.75, 0.18, 260, 160)); return u; }
 export function buildPic(t: StructType, lvl = 1): string {
   const k = t + lvl; let u = cache.get(k);
   if (!u) { const list: { m: InstancedMesh; at?: [number, number, number]; k?: number }[] = [{ m: models!.struct(t, lvl) }]; if (isGun(t)) list.push({ m: models!.gun(t, lvl), at: [0, 1.7 * TALL[lvl - 1], 0], k: GUNSIZE[lvl - 1] }); if (t === 'gate') for (const s of [1, -1]) list.push({ m: models!.leaf(lvl), at: [s < 0 ? -0.76 : 0, 0, 0] }); cache.set(k, u = draw(list, isGun(t) ? 2.5 : -0.5, isTrap(t) ? 0.75 : 0.35, 140, 120)); }

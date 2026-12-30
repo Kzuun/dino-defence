@@ -27,7 +27,7 @@ export const MG_COLOR = ['#fff0a8', '#ffe07a', '#ffb35a', '#ff7a5a', '#8fefff'];
 export type Load = { kind: 'mag'; part: number } | { kind: 'item'; item: 'hagl' | 'patron' | 'granat' | 'celle' | 'pil' | 'rakett'; n: number; port: [number, number, number]; tip?: boolean };
 const it = (item: 'hagl' | 'patron' | 'granat' | 'celle' | 'pil' | 'rakett', n: number, port: [number, number, number], tip = false): Load => ({ kind: 'item', item, n, port, tip });
 export const LOADS: Record<GunId, Load> = {
-  rifle: { kind: 'mag', part: 5 }, smg: { kind: 'mag', part: 5 }, assault: { kind: 'mag', part: 6 }, lmg: { kind: 'mag', part: 5 }, minigun: { kind: 'mag', part: 10 }, autoshotgun: { kind: 'mag', part: 5 }, sniper: { kind: 'mag', part: 9 },
+  rifle: { kind: 'mag', part: 1 }, smg: { kind: 'mag', part: 1 }, assault: { kind: 'mag', part: 1 }, lmg: { kind: 'mag', part: 1 }, minigun: { kind: 'mag', part: 14 }, autoshotgun: { kind: 'mag', part: 1 }, sniper: { kind: 'mag', part: 1 },
   shotgun: it('hagl', 4, [0, -0.03, 0.12]), dragon: it('hagl', 2, [0, 0.08, 0.3], true), revolver: it('patron', 3, [0.05, 0.05, 0.1], true), hunter: it('patron', 3, [0, 0.14, 0.08]),
   crossbow: it('pil', 1, [0, 0.1, 0.4]), grenade: it('granat', 3, [0, 0.04, 0.3]), cluster: it('granat', 3, [0, 0.05, 0.35], true), rocket: it('rakett', 1, [0, 0.12, 0.75], true),
   laser: it('celle', 1, [0, -0.06, 0.2]), railgun: it('celle', 2, [0, 0.16, 0.05]), frost: it('celle', 1, [0, 0.22, 0.05]), tesla: it('celle', 1, [0, -0.06, 0.1]), plasma: it('celle', 1, [0, 0.17, 0.08]), sun: it('celle', 1, [0, 0.2, 0.1]),

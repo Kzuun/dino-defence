@@ -15,7 +15,7 @@ export const QUALITY: Record<Quality, { name: string; shadow: number; detail: bo
 export const KIND = { plain: 1, wood: 0.9, metal: 0.8, stone: 0.7, leaf: 0.6, energy: 0.5 };
 type Mode = 'SWIRL' | 'WATER' | 'BUILD' | 'TREE' | 'GRASS' | 'GROUND' | 'BEAST' | 'HUMAN' | 'SKY' | 'SOFT';
 /** Felles for alle materialer: tid og om detaljene er på. */
-export const shared = { time: 0, detail: true };
+export const shared = { time: 0, detail: true, dim: 0 };
 
 const NOISE = `
 float ddH2(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
@@ -98,7 +98,7 @@ color.rgb+=vec3(.75,.86,.9)*.3*pow(1.-max(dot(viewDirectionW,normalW),0.),3.)*(.
   if(ddPat.x>.5){ vec2 sq=d.xz/(h+.3)*60.; float st=ddH2(floor(sq)); c+=vec3(.9,.92,1.)*smoothstep(.985,1.,st)*smoothstep(.45,.0,length(fract(sq)-.5))*smoothstep(.1,.4,h)*(.6+.4*sin(ddTime*2.+st*300.)); }
   c+=vec3(1.,.85,.55)*(pow(s,900.)*3.+pow(s,24.)*.16)*ddPat.y;
   vec2 q=d.xz/(h+.12)*1.1+ddTime*vec2(.006,.004); float n=ddF2(q)+ddF2(q*2.3+5.)*.3,l=ddF2(q+sun.xz*.12)+ddF2((q+sun.xz*.12)*2.3+5.)*.3;
-  float a=smoothstep(.56,.8,n)*smoothstep(.015,.16,h); c=mix(c,mix(mix(ddTint,ddC2,.45),mix(ddTint,vec3(1.,.97,.92),.6),clamp(.62+(n-l)*3.5,0.,1.)),a*.92); color=vec4(c*.82,1.); }
+  float a=smoothstep(.56,.8,n)*smoothstep(.015,.16,h); c=mix(c,mix(mix(ddTint,ddC2,.45),mix(ddTint,vec3(1.,.97,.92),.6),clamp(.62+(n-l)*3.5,0.,1.)),a*.92); if(ddDim>.01){ vec2 sq=d.xz/(h+.3)*70.; float st=ddH2(floor(sq)); c=mix(c,vec3(dot(c,vec3(.3,.5,.2)))*vec3(.1,.16,.34),ddDim); c+=vec3(.9,.95,1.)*step(.8,ddDim)*(1.-a)*smoothstep(.982,1.,st)*smoothstep(.45,.0,length(fract(sq)-.5))*smoothstep(.05,.3,h)*(.6+.4*sin(ddTime*2.+st*300.)); } color=vec4(c*.82,1.); }
 #endif
 #ifdef DD_WATER
 { vec2 g=vPositionW.xz; float t=ddTime; float n=ddN2(g*.8+vec2(t*.25,t*.17))*.6+ddN2(g*2.1-vec2(t*.33,-t*.2))*.4; float edge=smoothstep(0.,.35,ddK);
@@ -107,7 +107,7 @@ color.rgb+=vec3(.75,.86,.9)*.3*pow(1.-max(dot(viewDirectionW,normalW),0.),3.)*(.
 #else
   vec3 V=normalize(vEyePosition.xyz-vPositionW); float e=.35; float nx=ddN2((g+vec2(e,0.))*1.5+t*.3)-ddN2((g-vec2(e,0.))*1.5+t*.3),nz=ddN2((g+vec2(0.,e))*1.5+t*.3)-ddN2((g-vec2(0.,e))*1.5+t*.3);
   vec3 N=normalize(vec3(-nx*.35,1.,-nz*.35)); float fr=pow(1.-max(dot(N,V),0.),3.); vec3 L=normalize(vec3(.55,1.,-.42)); float sp=pow(max(dot(N,normalize(L+V)),0.),140.);
-  vec3 c=mix(ddC1,ddC2,edge*.85+.1*n); c=mix(c,ddTint,fr*.65); c+=vec3(1.,.95,.8)*sp*1.4; float foam=smoothstep(.62,.8,n+(1.-edge)*.55); c=mix(c,vec3(.95),foam*.6*(1.-edge)); color=vec4(c,mix(.72,.94,edge));
+  vec3 c=mix(ddC1,ddC2,edge*.85+.1*n); c=mix(c,ddTint,fr*.65); c+=vec3(1.,.95,.8)*sp*1.4; float foam=smoothstep(.62,.8,n+(1.-edge)*.55); c=mix(c,vec3(.95),foam*.6*(1.-edge)); c*=mix(vec3(1.),vec3(.16,.22,.4),ddDim); color=vec4(c,mix(.72,.94,edge));
 #endif
 }
 #endif
@@ -130,9 +130,9 @@ class Detail extends MaterialPluginBase {
   getClassName() { return 'Detail'; }
   prepareDefines(d: any) { d['DD_' + this.mode] = true; d.DD_DETAIL = shared.detail; d.DD_LAVA = this.lava; }
   getUniforms() {
-    return { ubo: [{ name: 'ddTime', size: 1, type: 'float' }, { name: 'ddPat', size: 2, type: 'vec2' }, { name: 'ddTint', size: 3, type: 'vec3' }, { name: 'ddC1', size: 3, type: 'vec3' }, { name: 'ddC2', size: 3, type: 'vec3' }], vertex: 'uniform float ddTime;', fragment: 'uniform float ddTime;uniform vec2 ddPat;uniform vec3 ddTint;uniform vec3 ddC1;uniform vec3 ddC2;' };
+    return { ubo: [{ name: 'ddTime', size: 1, type: 'float' }, { name: 'ddDim', size: 1, type: 'float' }, { name: 'ddPat', size: 2, type: 'vec2' }, { name: 'ddTint', size: 3, type: 'vec3' }, { name: 'ddC1', size: 3, type: 'vec3' }, { name: 'ddC2', size: 3, type: 'vec3' }], vertex: 'uniform float ddTime;', fragment: 'uniform float ddTime;uniform float ddDim;uniform vec2 ddPat;uniform vec3 ddTint;uniform vec3 ddC1;uniform vec3 ddC2;' };
   }
-  bindForSubMesh(u: any) { u.updateFloat('ddTime', shared.time); u.updateFloat2('ddPat', this.pat[0], this.pat[1]); u.updateColor3('ddTint', this.tint); u.updateColor3('ddC1', this.c1); u.updateColor3('ddC2', this.c2); }
+  bindForSubMesh(u: any) { u.updateFloat('ddTime', shared.time); u.updateFloat('ddDim', shared.dim); u.updateFloat2('ddPat', this.pat[0], this.pat[1]); u.updateColor3('ddTint', this.tint); u.updateColor3('ddC1', this.c1); u.updateColor3('ddC2', this.c2); }
   getCustomCode(type: string): any {
     if (type === 'vertex') return {
       CUSTOM_VERTEX_DEFINITIONS: 'varying vec3 ddP;varying vec3 ddN;varying float ddSeed;varying float ddK;',

@@ -6,13 +6,15 @@ import { BONUS, PARTS_NEEDED } from '../core/stages.ts';
 import { buildPic, icon } from './icons.ts';
 import type { Open } from './panels.ts';
 import { THEMES } from './themes.ts';
+import * as X from '../core/extras.ts';
+import { specCost } from '../core/world.ts';
 import type { Player, Sim, Struct } from '../core/sim.ts';
 import type { Action, Input } from './input.ts';
 
 const $ = (id: string) => document.getElementById(id)!;
 const esc = (s: string) => s.replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]!));
 export interface MenuButton { text: string; html?: boolean; main?: boolean; run: () => void }
-const PLURAL: Record<B.EnemyType, string> = { raptor: 'raptorer', raider: 'inntrengere', trike: 'triceratopser', trex: 'T-rexer', ptero: 'flygeøgler', digger: 'gravere', stego: 'stegosauruser', apato: 'langhalser' };
+const PLURAL: Record<B.EnemyType, string> = { raptor: 'raptorer', raider: 'inntrengere', trike: 'triceratopser', trex: 'T-rexer', ptero: 'flygeøgler', digger: 'gravere', stego: 'stegosauruser', apato: 'langhalser', spitter: 'spyttere', alpha: 'flokkledere', gold: 'gyldne dinosaurer', king: 'kongeøgler' };
 
 export class Hud {
   private cache = new Map<string, string>();
@@ -41,11 +43,11 @@ export class Hud {
     }
     if (on) {
       const rows = build ? (kb
-        ? [['1–9', 'Velg det du vil bygge'], ['Hjulet', 'Bla gjennom alt'], ['Venstreklikk', 'Sett ned'], ['Høyreklikk', 'Hold og dra for å snu'], ['U', 'Oppgrader det du peker på'], ['X', 'Selg det du peker på'], ['B', 'Avslutt bygging']]
-        : [['LB RB', 'Velg hva du bygger'], ['A', 'Sett ned'], ['▶', 'Oppgrader det du sikter på'], ['▼', 'Selg det du sikter på'], ['Y', 'Avslutt bygging']])
+        ? [['1–9', 'Velg det du vil bygge'], ['Hjulet', 'Bla gjennom alt'], ['Venstreklikk', 'Sett ned'], ['Høyreklikk', 'Hold og dra for å snu'], ['U', 'Oppgrader det du peker på'], ['X', 'Selg det du peker på'], ['C', 'Flytt det du peker på'], ['Z', 'Angre'], ['B', 'Avslutt bygging']]
+        : [['LB RB', 'Velg hva du bygger'], ['A', 'Sett ned'], ['▶', 'Oppgrader det du sikter på'], ['▼', 'Selg det du sikter på'], ['R3', 'Flytt det du sikter på'], ['L3', 'Angre'], ['Y', 'Avslutt bygging']])
         : (kb
-          ? [['B', 'Bygg murer, porter og tårn'], ['WASD', 'Gå'], ['Shift', 'Løp'], ['Venstreklikk', 'Skyt'], ['Høyreklikk', 'Sikt'], ['R', 'Lad om'], ['1–3', 'Bytt våpen'], ['E', 'Ta tårnvåpen, port, smie'], ['U', 'Oppgrader det du står ved'], ['F', 'Hold for å reparere'], ['T', 'Teknologitreet'], ['M', 'Reisekart'], ['V', 'Fart 1x til 3x'], ['N', 'Auto neste bølge'], ['Esc', 'Pause']]
-          : [['Y', 'Bygg murer, porter og tårn'], ['RT', 'Skyt'], ['LT', 'Sikt'], ['RB', 'Lad om'], ['▼', 'Bytt våpen'], ['X', 'Ta tårnvåpen, port, smie'], ['▶', 'Oppgrader det du står ved'], ['LB', 'Hold for å reparere'], ['◀', 'Teknologitreet'], ['R3', 'Fart 1x til 3x'], ['Meny', 'Pause']]);
+          ? [['B', 'Bygg murer, porter og tårn'], ['WASD', 'Gå'], ['Shift', 'Løp'], ['Venstreklikk', 'Skyt'], ['Høyreklikk', 'Sikt'], ['R', 'Lad om'], ['1–3', 'Bytt våpen'], ['E', 'Ta tårnvåpen, port, smie'], ['U', 'Oppgrader det du står ved'], ['F', 'Hold for å reparere'], ['J', 'Reparer alt (byggetid)'], ['Q', 'Slå i nærkamp'], ['Z', 'Bytt kastevåpen'], ['T', 'Teknologitreet'], ['M', 'Reisekart'], ['L', 'Dagbok'], ['Esc', 'Pause']]
+          : [['Y', 'Bygg murer, porter og tårn'], ['RT', 'Skyt'], ['LT', 'Sikt'], ['RB', 'Lad om'], ['▼', 'Bytt våpen'], ['X', 'Ta tårnvåpen, port, smie'], ['▶', 'Oppgrader det du står ved'], ['LB', 'Hold for å reparere'], ['LB+B', 'Slå i nærkamp'], ['LB+▼', 'Bytt kastevåpen'], ['LB+Y', 'Reparer alt'], ['◀', 'Teknologitreet'], ['R3', 'Fart 1x til 3x'], ['Meny', 'Pause']]);
       h += `<h4>${build ? 'Taster i byggemodus' : 'Taster'}</h4>` + rows.map(row).join('');
     }
     h += `<div class="off">${this.key('help')}${on ? 'Skjul tastene' : 'Vis tastene'}</div>`;
@@ -55,6 +57,28 @@ export class Hud {
   message(title: string, text = '', time = 3) { this.set('msg', `<b>${esc(title)}</b><span>${esc(text)}</span>`); $('msg').style.opacity = '1'; this.msgT = time; }
   toast(text: string, good = false) { $('toast').classList.toggle('good', good); this.set('toast', esc(text)); $('toast').style.opacity = '1'; this.toastT = 1.6; }
   hit() { this.hurt = 1; }
+  /** Beskjeder som kommer én om gangen øverst til venstre: prestasjoner og oppdrag. */
+  award(title: string, text: string) { this.queue.push(`<b>${esc(title)}</b><span>${esc(text)}</span>`); }
+  private queue: string[] = []; private awardT = 0; private introT = 0; private bossId = 0; private bossF = 1;
+  /** Sjefen presenteres med svarte striper og navn. */
+  intro(name: string, text: string) { this.set('intro', `<div><small>Sjef</small><b>${esc(name)}</b><span>${esc(text)}</span></div>`); $('intro').classList.add('on'); this.introT = 3.4; }
+  clearIntro() { this.introT = 0; $('intro').classList.remove('on'); this.queue = []; this.awardT = 0; $('award').classList.remove('on'); }
+  /** Tekst som svever opp fra et punkt i verden. */
+  note(text: string, x: number, y: number, z: number, look: string) {
+    let o = this.nums.find(q => q.t <= 0); if (!o) { if (this.nums.length > 34) return; const el = document.createElement('div'); $('nums').append(el); o = { el, t: 0, x, y, z }; this.nums.push(o); }
+    Object.assign(o, { t: 1.3, x, y, z }); o.el.className = 'dmg note ' + look; o.el.textContent = text;
+  }
+  private extras(dt: number, sim: Sim, p: Player, build: boolean, inTower: boolean) {
+    if ((this.introT -= dt) < 0) $('intro').classList.remove('on');
+    if ((this.awardT -= dt) < 0) { const q = this.queue.shift(); if (q) { this.set('award', q); $('award').classList.add('on'); this.awardT = 3.6; } else $('award').classList.remove('on'); } else if (this.awardT < 0.5) $('award').classList.remove('on');
+    let boss = sim.enemies.get(this.bossId); if (!boss) { boss = [...sim.enemies.values()].filter(e => B.ENEMIES[e.type].boss).sort((a, b) => b.max - a.max)[0]; this.bossId = boss?.id ?? 0; this.bossF = 1; }
+    $('boss').classList.toggle('hide', !boss); if (boss) { const f = Math.max(0, boss.hp / boss.max); this.bossF += (f - this.bossF) * Math.min(1, dt * 2.2); const more = [...sim.enemies.values()].filter(e => B.ENEMIES[e.type].boss).length - 1; this.set('boss', `<div class="row"><b>${B.ENEMIES[boss.type].name}${boss.elite ? ' med krone' : ''}</b><span>${boss.ward > 0 ? 'Skjold!' : more > 0 ? `og ${more} til` : boss.type === 'king' ? `Fase ${boss.stage + 1} av 3` : ''}</span></div><div class="bar ${boss.ward > 0 ? 'ward' : ''}"><u style="width:${(this.bossF * 100).toFixed(1)}%"></u><i style="width:${(f * 100).toFixed(1)}%"></i>${boss.type === 'king' ? '<s style="left:33%"></s><s style="left:66%"></s>' : ''}</div>`); }
+    const hot = (on: boolean, wait: number, max: number, a: Action, ico: string, sub: string, title: string) => `<div class="ab ${on ? '' : 'lock'} ${on && wait <= 0 ? 'ready' : ''}" title="${title}" style="--f:${max ? Math.round(wait / max * 100) : 0}%">${icon(ico)}<span>${sub}</span><u>${this.input.label(a)}</u></div>`, pic: Record<X.ThrowId, string> = { frag: 'blast', molotov: 'flame', flare: 'star' }, ai: Record<X.AbilityId, string> = { cry: 'flag', strike: 'dmg', shield: 'lock' };
+    $('abil').classList.toggle('hide', build || p.dead > 0);
+    this.set('abil', hot(true, p.rollCd, X.ROLL.wait, 'roll', 'speed', 'Rull', 'Rull unna') + hot(p.throws[p.throwSel] > 0, 0, 0, 'throw', pic[p.throwSel], `${X.THROWS[p.throwSel].name} ${p.throws[p.throwSel]}`, X.THROWS[p.throwSel].text) + X.ABILITY_ORDER.map((k, i) => { const d = X.ABILITIES[k], on = p.level >= d.level, w = p.abil[k] ?? 0; return hot(on, w, d.wait, (['ab1', 'ab2', 'ab3'] as const)[i], ai[k], on ? (w > 0 ? `${Math.ceil(w)} s` : d.name) : `Nivå ${d.level}`, d.text); }).join('')); void inTower;
+    const q = sim.quest; this.set('quest', q && sim.phase === 'wave' ? `<h4>Oppdrag</h4><div class="${q.done ? 'ok' : q.fail ? 'no' : ''}">${q.done ? '✓ ' : q.fail ? '✕ ' : ''}${X.QUESTS[q.k].text(q.need)}${q.done || q.fail || q.need < 2 ? '' : ` <b>${Math.min(q.n, q.need)}/${q.need}</b>`}</div>` : ''); $('quest').classList.toggle('hide', !q || sim.phase !== 'wave');
+    const t = p.pet; this.set('pet', t ? (t.down > 0 ? `<span>Dyret hviler</span><b>${Math.ceil(t.down)} s</b>` : `<span>Dyret ditt ${t.stay ? 'venter' : 'følger deg'}</span><b>${this.key('pet')}</b><div class="bar"><i style="width:${(t.hp / (X.PET.hp * X.power(p.level)) * 100).toFixed(0)}%"></i></div>`) : ''); $('pet').classList.toggle('hide', !t);
+  }
   number(x: number, y: number, z: number, n: number, crit: boolean) {
     let o = this.nums.find(q => q.t <= 0);
     if (!o) { if (this.nums.length > 26) return; const el = document.createElement('div'); $('nums').append(el); o = { el, t: 0, x, y, z }; this.nums.push(o); }
@@ -63,14 +87,14 @@ export class Hud {
 
   update(dt: number, sim: Sim, p: Player, ui: { build: B.StructType | null; tip: string; bad: boolean; prompts: [Action, string][]; onEnemy: boolean; cursor: { x: number; y: number } | null; yaw: number; help: boolean; sign: Struct | null; rate: number; next: boolean; countdown: number }, project: (x: number, y: number, z: number) => { x: number; y: number } | null) {
     if ((this.msgT -= dt) < 0) $('msg').style.opacity = '0';
-    if ((this.toastT -= dt) < 0) $('toast').style.opacity = '0';
+    this.extras(dt, sim, p, !!ui.build, !!p.held); if ((this.toastT -= dt) < 0) $('toast').style.opacity = '0';
     this.hurt = Math.max(0, this.hurt - dt * 2); $('hurt').style.opacity = String(Math.max(this.hurt, p.hp < 35 && !p.dead ? 0.35 : 0));
     this.set('scrap', `<span>${Math.floor(sim.scrap)}</span><small>skrap</small><em>${icon('bone')}${Math.floor(p.bones)}</em>`);
-    const total = sim.waves.length, firstWave = (t: B.EnemyType) => (sim.stage ? -1 : sim.waves.findIndex(w => w.some(g => g.type === t))), way = (l: number) => sim.grid.names[l], left = sim.queue.length + sim.enemies.size;
-    this.set('wave', sim.phase === 'wave' ? `Bølge ${sim.wave + 1} av ${total}` : `Byggetid`);
+    const total = sim.waves.length, sky = sim.endless || sim.wave < total ? X.skyFor(sim.stage, sim.wave + 1) : 'dag', firstWave = (t: B.EnemyType) => (sim.stage ? -1 : sim.waves.findIndex(w => w.some(g => g.type === t))), way = (l: number) => sim.grid.names[l], left = sim.queue.length + sim.enemies.size;
+    this.set('wave', sim.phase === 'wave' ? `Bølge ${sim.wave + 1}${sim.endless ? '' : ` av ${total}`}${sky === 'natt' ? ' · natt' : sky === 'uvær' ? ' · uvær' : ''}` : `Byggetid`);
     this.set('corehp', `Kjerne ${Math.ceil(sim.coreHp)}`); this.width('core', sim.coreHp / sim.coreMax());
-    this.set('status', sim.phase === 'wave' ? `${left} ${left === 1 ? 'fiende' : 'fiender'} igjen` : `${sim.info.name} · ${sim.wave} av ${total} bølger klart`);
-    const next = sim.phase === 'build' ? `<h4>Neste: bølge ${sim.wave + 1}</h4>` + sim.nextWave().map(g => `<div>${g.n} ${g.n === 1 ? B.ENEMIES[g.type].name : PLURAL[g.type]} fra ${way(g.lane)}</div>`).join('') + [...new Set(sim.nextWave().map(g => g.type))].filter(t => B.ENEMIES[t].hint && firstWave(t) === sim.wave).map(t => `<div class="new"><b>Ny: ${B.ENEMIES[t].name}</b> ${B.ENEMIES[t].hint}</div>`).join('') + `<div class="go">${ui.countdown >= 0 ? `<b>Starter om ${Math.ceil(ui.countdown)}</b>${ui.build ? ' (venter mens du bygger)' : ''}<br>${this.key('start')}Start nå` : `${this.key('start')}Start bølgen`}</div>` : '';
+    this.set('status', sim.phase === 'wave' ? `${left} ${left === 1 ? 'fiende' : 'fiender'} igjen` : `${sim.info.name} · ${sim.endless ? `endeløs, ${sim.wave} bølger klart` : `${sim.wave} av ${total} bølger klart`}`);
+    const next = sim.phase === 'build' ? `<h4>Neste: bølge ${sim.wave + 1}</h4>` + (sky === 'natt' ? '<div class="sky"><b>Natt.</b> Tårnene ser kortere. Lyskastere, fakler og nødbluss hjelper.</div>' : sky === 'uvær' ? '<div class="sky"><b>Uvær.</b> Ild brenner kortere, lyntårn slår hardere, og lynet slår ned.</div>' : '') + sim.nextWave().map(g => `<div>${g.n} ${g.n === 1 ? B.ENEMIES[g.type].name : PLURAL[g.type]} fra ${way(g.lane)}</div>`).join('') + [...new Set(sim.nextWave().map(g => g.type))].filter(t => B.ENEMIES[t].hint && firstWave(t) === sim.wave).map(t => `<div class="new"><b>Ny: ${B.ENEMIES[t].name}</b> ${B.ENEMIES[t].hint}</div>`).join('') + `<div class="go">${ui.countdown >= 0 ? `<b>Starter om ${Math.ceil(ui.countdown)}</b>${ui.build ? ' (venter mens du bygger)' : ''}<br>${this.key('start')}Start nå` : `${this.key('start')}Start bølgen`}</div>` : '';
     this.set('next', next); $('next').classList.toggle('hide', !next);
     this.set('pace', `<span>${this.key('speed')}Fart ${[1, 2, 3].map(n => `<b class="${n === ui.rate ? 'on' : ''}">${n}x</b>`).join('')}</span><span>${this.input.device === 'kb' ? this.key('auto') : ''}Auto neste bølge <b class="${ui.next ? 'on' : ''}">${ui.next ? 'På' : 'Av'}</b></span>`);
     this.sign(sim, ui.build ? null : ui.sign, project); this.compass(sim, p, ui.yaw);
@@ -93,7 +117,7 @@ export class Hud {
     }
     this.help(sim, p, !!ui.build, ui.help);
     $('dead').classList.toggle('hide', p.dead <= 0); if (p.dead > 0) $('dead').lastElementChild!.textContent = `Tilbake om ${Math.ceil(p.dead)}`;
-    for (const o of this.nums) { if (o.t <= 0) continue; o.t -= dt; const s = o.t > 0 ? project(o.x, o.y + (0.7 - o.t) * 1.6, o.z) : null; o.el.style.display = s ? '' : 'none'; if (s) { o.el.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-50%)`; o.el.style.opacity = String(Math.min(1, o.t * 3)); } }
+    for (const o of this.nums) { if (o.t <= 0) continue; o.t -= dt; const s = o.t > 0 ? project(o.x, o.y + ((o.el.classList.contains('note') ? 1.3 : 0.7) - o.t) * 1.6, o.z) : null; o.el.style.display = s ? '' : 'none'; if (s) { o.el.style.transform = `translate(${s.x}px,${s.y}px) translate(-50%,-50%)`; o.el.style.opacity = String(Math.min(1, o.t * 3)); } }
     if ((this.mapT -= dt) < 0) { this.mapT = 0.08; this.map(sim, p, ui.yaw); }
   }
   /** Hvilket bygg i linjen pekeren står over. */
@@ -110,7 +134,7 @@ export class Hud {
     const at = s && project(center(s.x), B.isGun(s.type) ? 3.3 + s.lvl * 0.2 : 3, center(s.z)); $('sign').classList.toggle('hide', !at); if (!s || !at) return;
     const gun = B.isGun(s.type), max = s.lvl >= B.MAX_LEVEL, l = s.lvl, pc = (a: number[]) => Math.round((a[l] / a[l - 1] - 1) * 100), cost = sim.upgradeCost(s), ok = sim.scrap >= cost;
     this.set('sign', `<b>${B.STRUCTS[s.type].name}</b><span class="pips">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= l ? 'on' : ''}"></i>`).join('')}</span><small>Nivå ${l} av ${B.MAX_LEVEL}</small>`
-      + (max ? `<div class="gain">${gun ? `Høyeste nivå: ${sim.volley(s)} skudd om gangen` : 'Høyeste nivå'}</div>` : `<div class="gain">Nivå ${l + 1}: ${gun ? `+${pc(B.LEVEL_DMG)} % skade, ` : ''}+${pc(B.LEVEL_HP)} % liv${gun && l === 4 ? `<br><b>Skyter flere skudd om gangen</b>` : ''}</div><div class="buy ${ok ? '' : 'poor'}">${this.key('upgrade')}Oppgrader for ${cost}${ok ? '' : ` (mangler ${Math.ceil(cost - sim.scrap)})`}</div>`));
+      + (max ? `<div class="gain">${gun ? `Høyeste nivå: ${sim.volley(s)} skudd om gangen${s.spec ? `<br><b>${X.SPECS[s.type as B.GunType][s.spec - 1].name}</b>: ${X.SPECS[s.type as B.GunType][s.spec - 1].text.toLowerCase()}` : ''}</div><div class="buy ${sim.scrap < specCost(s) ? 'poor' : ''}">${this.key('upgrade')}${s.spec ? 'Bytt' : 'Velg'} spesialisering (${specCost(s)})` : 'Høyeste nivå'}</div>` : `<div class="gain">Nivå ${l + 1}: ${gun ? `+${pc(B.LEVEL_DMG)} % skade, ` : ''}+${pc(B.LEVEL_HP)} % liv${gun && l === 4 ? `<br><b>Skyter flere skudd om gangen</b>` : ''}</div><div class="buy ${ok ? '' : 'poor'}">${this.key('upgrade')}Oppgrader for ${cost}${ok ? '' : ` (mangler ${Math.ceil(cost - sim.scrap)})`}</div>`));
     $('sign').style.transform = `translate(${Math.max(140, Math.min(innerWidth - 270, at.x))}px,${Math.max(250, Math.min(innerHeight * 0.52, at.y))}px) translate(-50%,-100%)`;
   }
   /** Kompass: himmelretninger, kjernen, fiendene og hvor neste bølge kommer fra. Midten er dit du ser. */
@@ -130,7 +154,7 @@ export class Hud {
     };
     if (sim.phase === 'build') for (const l of new Set(sim.nextWave().map(g => g.lane))) mark(rel(Math.atan2(L[l][0].x * 2 - p.x, -(L[l][0].z * 2 - p.z))), '#f0a63c', sim.grid.names[l].replace(/^./, x => x.toUpperCase()), 11 + Math.sin(performance.now() / 250) * 2);
     const to = (o: { x: number; z: number }) => ({ d: rel(Math.atan2(o.x - p.x, -(o.z - p.z))), m: Math.hypot(o.x - p.x, o.z - p.z) }), f = to(sim.grid.forge), g0 = to(sim.grid.portal);
-    if (sim.phase === 'build' && f.m > 7) mark(f.d, '#ffb26b', `Smie ${Math.round(f.m)} m`, 9, true);
+    if (sim.trader) { const t = to(sim.trader); if (t.m > 5) mark(t.d, '#ffd76a', `Handelsmann ${Math.round(t.m)} m`, 9, true); } if (sim.phase === 'build' && f.m > 7) mark(f.d, '#ffb26b', `Smie ${Math.round(f.m)} m`, 9, true);
     if (sim.phase === 'build' && sim.parts.length >= PARTS_NEEDED && g0.m > 7) mark(g0.d, '#c9a8ff', `Portal ${Math.round(g0.m)} m`, 9, true);
     if (sim.stage !== BONUS) sim.grid.parts.forEach((o, i) => { const q = to(o); if (q.m < 26 && !sim.parts.includes(sim.stage * 10 + i)) mark(q.d, '#c9a8ff', `Portaldel ${Math.round(q.m)} m`, 10, true); });
     const core = Math.hypot(p.x, p.z); if (core > 9 && sim.phase === 'build') mark(rel(Math.atan2(-p.x, p.z)), '#7fe3f5', `Kjerne ${Math.round(core)} m`, 10, true);
@@ -154,8 +178,9 @@ export class Hud {
     c.fillStyle = '#7fe3f5'; c.fillRect(-2.4 * k, -2.4 * k, 4.8 * k, 4.8 * k);
     for (const s of sim.structs.values()) { c.fillStyle = !B.isGun(s.type) ? '#d9c7a0' : s.gun ? '#f0a63c' : '#8b8f90'; c.fillRect((-s.x * 2 - 2) * k, (-s.z * 2 - 2) * k, 2 * k, 2 * k); }
     dot(sim.grid.forge.x, sim.grid.forge.z, 6, '#ffb26b'); dot(sim.grid.portal.x, sim.grid.portal.z, 6, sim.parts.length >= PARTS_NEEDED ? '#c9a8ff' : '#6f726d');
+    if (sim.trader) dot(sim.trader.x, sim.trader.z, 6, '#ffd76a'); if (p.pet && p.pet.down <= 0) dot(p.pet.x, p.pet.z, 4, '#7fe3f5');
     if (sim.phase === 'build') { const t = 5 + Math.sin(performance.now() / 250) * 2; for (const l of new Set(sim.nextWave().map(g => g.lane))) dot(sim.grid.lanes[l][0].x * 1.75, sim.grid.lanes[l][0].z * 1.75, t + 3, '#ee6a4d'); }
-    for (const e of sim.enemies.values()) dot(e.x, e.z, B.ENEMIES[e.type].boss ? 9 : B.ENEMIES[e.type].r > 1 ? 7 : 4.5, e.under ? '#c99a5a' : B.ENEMIES[e.type].fly ? '#ffb03d' : '#ff5b3d');
+    for (const e of sim.enemies.values()) dot(e.x, e.z, B.ENEMIES[e.type].boss ? 9 : B.ENEMIES[e.type].r > 1 ? 7 : 4.5, e.type === 'gold' ? '#ffe14a' : e.under ? '#c99a5a' : B.ENEMIES[e.type].fly ? '#ffb03d' : '#ff5b3d');
     c.translate(-p.x * k, -p.z * k); c.rotate(-yaw); c.fillStyle = '#fff'; c.beginPath(); c.moveTo(0, -9); c.lineTo(7, 7); c.lineTo(-7, 7); c.fill(); c.restore();
   }
 
@@ -179,7 +204,7 @@ export class Hud {
   /** Styrekryss og A i menyer. */
   navigate(i: Input) {
     const n = $('menu').querySelectorAll('button'); if (!n.length) return;
-    if (this.back && ((i.hit('perk') || i.hit('map') || i.hit('interact')) && i.device === 'kb' || i.hit('pause') || i.hit('cancel') && i.device === 'pad')) { this.back(); return; }
+    if (this.back && ((i.hit('perk') || i.hit('map') || i.hit('interact') || i.hit('diary')) && i.device === 'kb' || i.hit('pause') || i.hit('cancel') && i.device === 'pad')) { this.back(); return; }
     if (i.device !== 'pad') return;
     const dx = (i.hit('right') ? 1 : 0) - (i.hit('left') ? 1 : 0), dy = (i.hit('down') ? 1 : 0) - (i.hit('up') ? 1 : 0);
     if (dx || dy) { // nærmeste knapp i den retningen man trykker

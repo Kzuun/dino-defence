@@ -2,15 +2,18 @@
 import * as B from '../core/balance.ts';
 import { FREE, GEAR, GROUPS, GUNS, gunDef, MODS, noMods, SPECIAL, TECH, techById, titleFor, type GearId, type GunId, type ModKey, type Tech, type WeaponDef } from '../core/arsenal.ts';
 import { BONUS, OPENS_AT, PARTS, PARTS_NEEDED, STAGES } from '../core/stages.ts';
+import * as X from '../core/extras.ts';
+import { atTrader } from '../core/world.ts';
+import { COLORS, FIGURES, type Figure } from './extras.ts';
 import type { Player, Sim } from '../core/sim.ts';
 import { buildPic, gunPic, icon } from './icons.ts';
 import { THEMES } from './themes.ts';
 
 const $ = (id: string) => document.getElementById(id)!, nb = (x: number, d = 1) => x.toLocaleString('nb', { maximumFractionDigits: d });
-const UX = 104, UY = 94, OX = 70, OY = 24, MW = 15.05 * UX + OX + 24, MH = 10.6 * UY + OY + 20;
+const UX = 104, UY = 94, OX = 70, OY = 24, MW = 15.05 * UX + OX + 24, MH = 11.2 * UY + OY + 20;
 const px = (x: number) => OX + x * UX, py = (y: number) => OY + y * UY;
 /** Trygge valg for den som er usikker, i rekkefølge. */
-const TIPS = ['smg', 'tdmg', 'fort', 'salvage', 'assault', 'spikes', 'bones', 'trange', 'core', 'spikewall', 'trate', 'wavepay', 'lmg', 'tar', 'tcheap', 'stonewall', 'mgspin', 'ice', 'grenade', 'laser', 'autorep', 'mine', 'fullsell', 'scrapper', 'med', 'volt', 'fence', 'trapdmg', 'rocket', 'thorns', 'learn', 'banner', 'frost', 'minigun', 'tvolley', 'mgap', 'tesla', 'plasma', 'cluster', 'mtower', 'mown', 'mwall', 'mscrap'];
+const TIPS = ['smg', 'tdmg', 'fort', 'salvage', 'assault', 'spikes', 'bones', 'trange', 'core', 'spikewall', 'light', 'trate', 'wavepay', 'lmg', 'tar', 'tcheap', 'stonewall', 'mgspin', 'ice', 'grenade', 'laser', 'autorep', 'mine', 'fullsell', 'scrapper', 'med', 'volt', 'fence', 'trapdmg', 'rocket', 'catapult', 'thorns', 'learn', 'banner', 'frost', 'minigun', 'tvolley', 'mgap', 'tesla', 'plasma', 'cluster', 'mtower', 'mown', 'mwall', 'mscrap'];
 export const portrait = (t: Tech) => t.gun ? `<img src="${gunPic(t.gun)}" alt="">` : t.build ? `<img class="b" src="${buildPic(t.build)}" alt="">` : icon(t.icon);
 const row = (n: string, v: number, was: number, max: number, unit = '') => `<div class="stat"><span>${n}</span><span class="b"><i style="width:${Math.min(100, v / max * 100)}%"></i></span><b class="${v > was * 1.02 ? 'up' : v < was * 0.98 ? 'dn' : ''}">${nb(v)}${unit}</b></div>`;
 const hit = (w: WeaponDef) => w.dmg * (w.pellets ?? 1);
@@ -85,4 +88,30 @@ export function mapPanel(sim: Sim, on: { go: (stage: number) => void; close: () 
   }).join('');
   const html = `<div class="tech world"><div class="head"><h2>Reisekart</h2><p>${on.text} Du tar med våpen, nivå, teknologi og utstyr. Basene står igjen der du bygde dem.</p><div class="tp"><b>${sim.parts.length}</b> av ${PARTS_NEEDED} portaldeler</div><button data-close class="main">Tilbake</button></div><div class="field"><svg viewBox="0 0 100 100" preserveAspectRatio="none">${line}</svg>${card}</div></div>`;
   return { html, ready: root => root.querySelectorAll<HTMLButtonElement>('button').forEach(b => { b.onclick = b.dataset.stage ? () => on.go(+b.dataset.stage!) : on.close; }) };
+}
+
+/** Handelsmannen: tre varer til neste bølge starter. */
+export function shopPanel(sim: Sim, p: Player, on: { buy: (i: number) => void; close: () => void }): Open {
+  const ico: Record<X.OfferId, string> = { scrap: 'coin', bones: 'bone', tp: 'book', crate: 'blast', core: 'heart', feed: 'star', xp: 'flag' };
+  const html = `<div class="tech forge shop"><div class="head"><h2>Handelsmannen</h2><p>Innom etter hver tredje bølge. Reiser videre når neste bølge starter.</p><div class="tp"><i class="ico">${icon('coin')}</i><b>${Math.floor(sim.scrap)}</b> skrap</div><div class="tp"><i class="ico">${icon('bone')}</i><b>${Math.floor(p.bones)}</b> bein</div><button data-close class="main">Tilbake til spillet</button></div>
+    <div class="wares">${sim.offers.map((o, i) => { const d = X.OFFERS[o.k], bones = d.cur === 'bein', poor = (bones ? p.bones : sim.scrap) < o.cost, no = o.sold || poor || !atTrader(sim, p); return `<button data-buy="${i}" class="${no ? 'lock' : 'can'}"><i>${icon(ico[o.k])}</i><b>${d.name}</b><span>${o.k === 'scrap' ? `${X.sackOf(sim.wave)} skrap` : d.text}</span><div class="do ${no ? 'no' : ''}">${o.sold ? 'Solgt' : `${o.cost} ${d.cur}`}</div></button>`; }).join('')}</div></div>`;
+  return { html, ready: root => root.querySelectorAll<HTMLButtonElement>('button').forEach(b => { b.onclick = b.dataset.buy ? () => on.buy(+b.dataset.buy!) : on.close; }) };
+}
+
+const SEE: B.EnemyType[] = ['raptor', 'raider', 'spitter', 'alpha', 'ptero', 'digger', 'trike', 'stego', 'gold', 'trex', 'apato', 'king'];
+/** Dagboken: dinobok, prestasjoner og rekorder. */
+export function diaryPanel(sim: Sim, p: Player, tab: string, pic: (t: B.EnemyType) => string, on: { tab: (t: string) => void; close: () => void }): Open {
+  const st = p.stats, o = { level: p.level, best: sim.best, parts: sim.parts.length }, tabs = [['dyr', 'Dinoboken'], ['mål', `Prestasjoner (${p.ach.length} av ${X.ACHIEVEMENTS.length})`], ['tall', 'Rekorder']];
+  const book = () => `<div class="book">${SEE.map(t => { const n = st.kills[t] ?? 0, d = B.ENEMIES[t]; return `<div class="page ${n ? '' : 'lock'}"><img src="${pic(t)}" alt=""><b>${n ? d.name : 'Ukjent'}</b>${n ? `<small>${X.BOOK[t]}</small>${n >= X.BOOK_NUMBERS ? `<em>${d.hp} liv · ${d.dmg} skade · fart ${nb(d.speed)}</em>` : `<em>Tallene kommer etter ${X.BOOK_NUMBERS} felte</em>`}<span class="bar"><i style="width:${Math.min(100, n / X.BOOK_BONUS * 100)}%"></i></span><em class="${n >= X.BOOK_BONUS ? 'ok' : ''}">${n >= X.BOOK_BONUS ? `${n} felt. Du gjør 5 % mer skade mot arten` : `${n} av ${X.BOOK_BONUS} felt for 5 % mer skade`}</em>` : '<small>Fell en for å få vite mer.</small>'}</div>`; }).join('')}</div>`;
+  const goals = () => `<div class="goals">${X.ACHIEVEMENTS.map(a => { const n = Math.min(a.need, a.now(st, o)), ok = p.ach.includes(a.id); return `<div class="${ok ? 'ok' : ''}"><b>${ok ? '✓ ' : ''}${a.name}</b><small>${a.text}</small><span class="bar"><i style="width:${n / a.need * 100}%"></i></span><em>${Math.floor(n)} av ${a.need}</em></div>`; }).join('')}</div>`;
+  const kills = Object.values(st.kills).reduce((a, b) => a + b, 0), rows: [string, string][] = [['Fiender felt på banen', nb(kills)], ['Felt av deg selv', nb(p.kills)], ['Treff på svake punkter', nb(st.weak)], ['Felt med kastevåpen', nb(st.thrown)], ['Felt i nærkamp', nb(st.melee)], ['Felt med tårnvåpen i hendene', nb(st.heavy)], ['Angrep du har rullet unna', nb(st.dodge)], ['Samvirker mellom feller', nb(st.combo)], ['Sjefer felt', nb(st.boss)], ['Gyldne dinosaurer', nb(st.gold)], ['Oppdrag fullført', nb(st.quests)], ['Bølger uten skade på kjernen', nb(st.clean)], ['Lengst i endeløs modus', st.endless ? `Bølge ${st.endless}` : 'Ikke prøvd']];
+  const nums = () => `<div class="nums2"><table>${rows.map(([a, b]) => `<tr><td>${a}</td><td><b>${b}</b></td></tr>`).join('')}</table><table>${STAGES.map((s, i) => `<tr><td>${s.name}</td><td><b>${sim.best[i] ? `${sim.best[i]} av ${s.waves} bølger` : 'Ikke spilt'}</b></td></tr>`).join('')}</table></div>`;
+  const html = `<div class="tech forge diary"><div class="head"><h2>Dagboken</h2><div class="tabs">${tabs.map(([k, n]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${n}</button>`).join('')}</div><button data-close class="main">Tilbake</button></div><div class="pages">${tab === 'dyr' ? book() : tab === 'mål' ? `<p>Hver prestasjon gir ${X.ACH_BONES} bein til smia.</p>` + goals() : nums()}</div></div>`;
+  return { html, ready: root => root.querySelectorAll<HTMLButtonElement>('button').forEach(b => { b.onclick = b.dataset.tab ? () => on.tab(b.dataset.tab!) : on.close; }) };
+}
+
+/** Velg figur og farge på klærne. Figuren selv står ved siden av og snur seg. */
+export function looksPanel(figure: Figure, color: string, on: { figure: (f: Figure) => void; color: (c: string) => void; close: () => void }): Open {
+  const html = `<div class="looks"><h2>Figuren din</h2><small>Bare utseendet endres. Rustningen fra smia synes på alle.</small><div class="figs">${(Object.keys(FIGURES) as Figure[]).map(f => `<button data-fig="${f}" class="${f === figure ? 'on' : ''}">${FIGURES[f]}</button>`).join('')}</div><h3>Farge på klærne</h3><div class="cols">${Object.entries(COLORS).map(([k, c]) => `<button data-col="${k}" class="${k === color ? 'on' : ''}"><i style="background:${c.css}"></i>${c.name}</button>`).join('')}</div><button data-close class="main">Ferdig</button></div>`;
+  return { html, ready: root => root.querySelectorAll<HTMLButtonElement>('button').forEach(b => { const d = b.dataset; b.onclick = d.fig ? () => on.figure(d.fig as Figure) : d.col ? () => on.color(d.col!) : on.close; }) };
 }
