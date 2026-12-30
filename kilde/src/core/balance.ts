@@ -170,9 +170,9 @@ export const PERKS: Record<PerkKey, { name: string; text: string }> = {
 export const PERK_MAX = 4;
 export type Difficulty = 'lett' | 'normal' | 'vanskelig';
 export const DIFFICULTY: Record<Difficulty, { name: string; text: string; hp: number; dmg: number; scrap: number; late: number }> = {
-  lett: { name: 'Lett', text: 'Rolig start, tøft mot slutten', hp: 1.05, dmg: 1, scrap: 1, late: 0.014 },
-  normal: { name: 'Normal', text: 'Seigere fiender, du må selv være med og skyte', hp: 1.65, dmg: 1.4, scrap: 0.88, late: 0.017 },
-  vanskelig: { name: 'Vanskelig', text: 'Svært seige fiender som slår hardt, og mindre skrap', hp: 2.1, dmg: 1.7, scrap: 0.78, late: 0.0185 },
+  lett: { name: 'Lett', text: 'Rolig start, tøft mot slutten', hp: 1.05, dmg: 1, scrap: 1, late: 0.016 },
+  normal: { name: 'Normal', text: 'Seigere fiender, du må selv være med og skyte', hp: 1.65, dmg: 1.4, scrap: 0.88, late: 0.0195 },
+  vanskelig: { name: 'Vanskelig', text: 'Svært seige fiender som slår hardt, og mindre skrap', hp: 2.1, dmg: 1.7, scrap: 0.78, late: 0.022 },
 };
 export const xpNeeded = (level: number) => 45 + 28 * (level - 1) + 9 * Math.max(0, level - 20) ** 2;
 /** Skrap du får med deg når du prøver en tapt bølge på nytt. */

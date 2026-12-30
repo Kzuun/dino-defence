@@ -1,19 +1,19 @@
 /** Teknologitreet, smia og reisekartet. Tegner knapper og sier fra om hva som trykkes, resten gjør main.ts. */
 import * as B from '../core/balance.ts';
-import { FREE, GEAR, GROUPS, GUNS, gunDef, MODS, noMods, SPECIAL, TECH, techById, titleFor, type GearId, type GunId, type ModKey, type Tech, type WeaponDef } from '../core/arsenal.ts';
+import { FREE, GEAR, GROUPS, GUNS, gunDef, HOME, TREE_H, TREE_W, MODS, noMods, SPECIAL, TECH, techById, titleFor, type GearId, type GunId, type ModKey, type Tech, type WeaponDef } from '../core/arsenal.ts';
 import { BONUS, OPENS_AT, PARTS, PARTS_NEEDED, STAGES } from '../core/stages.ts';
 import * as X from '../core/extras.ts';
 import { atTrader } from '../core/world.ts';
 import { COLORS, FIGURES, type Figure } from './extras.ts';
 import type { Player, Sim } from '../core/sim.ts';
-import { buildPic, gunPic, icon } from './icons.ts';
+import { buildPic, goodsPic, gunPic, icon } from './icons.ts';
 import { THEMES } from './themes.ts';
 
 const $ = (id: string) => document.getElementById(id)!, nb = (x: number, d = 1) => x.toLocaleString('nb', { maximumFractionDigits: d });
-const UX = 104, UY = 94, OX = 70, OY = 24, MW = 15.05 * UX + OX + 24, MH = 11.2 * UY + OY + 20;
+const UX = 104, UY = 94, OX = 70, OY = 24, MW = TREE_W * UX + OX + 24, MH = TREE_H * UY + OY + 62;
 const px = (x: number) => OX + x * UX, py = (y: number) => OY + y * UY;
 /** Trygge valg for den som er usikker, i rekkefølge. */
-const TIPS = ['smg', 'tdmg', 'fort', 'salvage', 'assault', 'spikes', 'bones', 'trange', 'core', 'spikewall', 'light', 'trate', 'wavepay', 'lmg', 'tar', 'tcheap', 'stonewall', 'mgspin', 'ice', 'grenade', 'laser', 'autorep', 'mine', 'fullsell', 'scrapper', 'med', 'volt', 'fence', 'trapdmg', 'rocket', 'catapult', 'thorns', 'learn', 'banner', 'frost', 'minigun', 'tvolley', 'mgap', 'tesla', 'plasma', 'cluster', 'mtower', 'mown', 'mwall', 'mscrap'];
+const TIPS = ['smg', 'tdmg', 'fort', 'salvage', 'assault', 'spikes', 'bones', 'trange', 'pouch', 'autodmg', 'core', 'spikewall', 'light', 'trate', 'wavepay', 'lmg', 'tar', 'tarmor', 'tcheap', 'gatekeep', 'stonewall', 'autoevne', 'mgspin', 'rollload', 'ice', 'grenade', 'laser', 'autorep', 'mine', 'fullsell', 'tradecut', 'scrapper', 'crylong', 'mender', 'med', 'tboss', 'volt', 'fence', 'trapdmg', 'rocket', 'pulse', 'catapult', 'petpack', 'thorns', 'learn', 'banner', 'strikemore', 'laststand', 'tluck', 'mgflak', 'shieldheal', 'frost', 'minigun', 'tvolley', 'mgap', 'canstun', 'flamepool', 'iceshatter', 'voltstorm', 'catfire', 'rubble', 'tesla', 'plasma', 'cluster', 'mtower', 'mown', 'mwall', 'mscrap'];
 export const portrait = (t: Tech) => t.gun ? `<img src="${gunPic(t.gun)}" alt="">` : t.build ? `<img class="b" src="${buildPic(t.build)}" alt="">` : icon(t.icon);
 const row = (n: string, v: number, was: number, max: number, unit = '') => `<div class="stat"><span>${n}</span><span class="b"><i style="width:${Math.min(100, v / max * 100)}%"></i></span><b class="${v > was * 1.02 ? 'up' : v < was * 0.98 ? 'dn' : ''}">${nb(v)}${unit}</b></div>`;
 const hit = (w: WeaponDef) => w.dmg * (w.pellets ?? 1);
@@ -25,7 +25,7 @@ export interface TreeOn { perk: (k: B.PerkKey) => void; tech: (t: Tech) => void;
 export function treePanel(sim: Sim, p: Player, slot: number, on: TreeOn, focus?: string): Open {
   const own = (t: Tech) => FREE.includes(t.id) || sim.rank(p, t.id) > 0, full = (t: Tech) => FREE.includes(t.id) || sim.rank(p, t.id) >= t.max, can = (t: Tech) => !full(t) && !sim.techWhy(p, t.id);
   const best = TIPS.map(id => techById.get(id)!).find(can), color = (t: Tech) => GROUPS[t.group]?.color ?? '#7fe3f5', open = (t: Tech) => own(t) || !t.needs.length || t.needs.some(n => sim.has(p, n));
-  const lines = TECH.flatMap(t => t.needs.map(id => { const f = techById.get(id)!, a = own(f), done = a && own(t), x1 = px(f.x), y1 = py(f.y), x2 = px(t.x), y2 = py(t.y), v = t.via !== undefined && f.id === t.needs[0] ? px(t.via) : 0; return { z: done ? 2 : a ? 1 : 0, s: `<path d="M${x1} ${y1}${v ? `H${v}V${y2}` : ''}L${x2} ${y2}" stroke="${done ? color(t) : a ? '#f0a63c' : '#4d625b'}" ${done ? 'stroke-width="5"' : a ? 'stroke-width="3" stroke-dasharray="7 6"' : 'stroke-width="3"'}/>` }; })).sort((a, b) => a.z - b.z).map(l => l.s).join('');
+  const lines = TECH.flatMap(t => t.needs.map(id => { const f = techById.get(id)!, a = own(f), done = a && own(t), x1 = px(f.x), y1 = py(f.y), x2 = px(t.x), y2 = py(t.y), v = t.via !== undefined && f.id === t.needs[0] ? px(t.via) : 0; return { z: done ? 2 : a ? 1 : 0, s: `<path d="M${x1} ${y1}${v ? `${t.lane !== undefined ? `V${py(t.lane)}` : ''}H${v}V${y2}` : ''}L${x2} ${y2}" stroke="${done ? color(t) : a ? '#f0a63c' : '#4d625b'}" ${done ? 'stroke-width="5"' : a ? 'stroke-width="3" stroke-dasharray="7 6"' : 'stroke-width="3"'}/>` }; })).sort((a, b) => a.z - b.z).map(l => l.s).join('');
   const boxes = Object.values(GROUPS).map(g => { const [a, b, c, d] = g.box; return `<div class="grp" style="left:${px(a)}px;top:${py(b)}px;width:${(c - a) * UX}px;height:${(d - b) * UY}px;--c:${g.color}"><span>${g.name}</span></div>`; }).join('');
   const nodes = TECH.map(t => {
     const n = sim.rank(p, t.id), at = t.gun ? p.slots.indexOf(t.gun) : -1, state = full(t) ? 'own' : can(t) ? 'can' : n ? 'part' : open(t) && t.id !== 'sun' ? 'near' : 'lock';
@@ -49,7 +49,7 @@ export function treePanel(sim: Sim, p: Player, slot: number, on: TreeOn, focus?:
         <div class="do ${why ? 'no' : ''}">${t.id === 'start' ? 'Alle grenene starter her' : done ? (t.gun ? `Klikk for å legge det i plass ${slot + 1}` : 'Du har denne. Den virker hele tiden.') : why || `Klikk for å ta den: ${t.cost} poeng`}</div>`;
     };
     const fit = Math.min(view.clientWidth / MW, view.clientHeight / MH), set = (z: number, cx = view.clientWidth / 2, cy = view.clientHeight / 2) => { const old = zoom || z, mx = (view.scrollLeft + cx) / old, my = (view.scrollTop + cy) / old; zoom = Math.max(fit, Math.min(1.6, z)); size.style.width = Math.max(view.clientWidth, MW * zoom) + 'px'; size.style.height = Math.max(view.clientHeight, MH * zoom) + 'px'; map.style.transform = `translate(${Math.max(0, (view.clientWidth - MW * zoom) / 2)}px,${Math.max(0, (view.clientHeight - MH * zoom) / 2)}px) scale(${zoom})`; view.scrollLeft = mx * zoom - cx; view.scrollTop = my * zoom - cy; };
-    if (!zoom) { set(Math.max(fit, 0.72)); view.scrollLeft = px(7) * zoom - view.clientWidth / 2; view.scrollTop = py(4.45) * zoom - view.clientHeight / 2; } else { set(zoom); view.scrollLeft = sx; view.scrollTop = sy; }
+    if (!zoom) { set(Math.max(fit, 0.72)); view.scrollLeft = px(HOME[0]) * zoom - view.clientWidth / 2; view.scrollTop = py(HOME[1]) * zoom - view.clientHeight / 2; } else { set(zoom); view.scrollLeft = sx; view.scrollTop = sy; }
     view.onscroll = () => { sx = view.scrollLeft; sy = view.scrollTop; };
     view.addEventListener('wheel', e => { e.preventDefault(); const r = view.getBoundingClientRect(); set(zoom * (e.deltaY < 0 ? 1.12 : 0.893), e.clientX - r.x, e.clientY - r.y); }, { passive: false });
     let drag = false, moved = 0; view.onpointerdown = () => { drag = true; moved = 0; }; view.onpointermove = e => { if (!drag || !e.buttons) { drag = false; return; } moved += Math.abs(e.movementX) + Math.abs(e.movementY); view.scrollLeft -= e.movementX; view.scrollTop -= e.movementY; }; view.onpointerup = () => { drag = false; setTimeout(() => { moved = 0; }); };
@@ -90,11 +90,10 @@ export function mapPanel(sim: Sim, on: { go: (stage: number) => void; close: () 
   return { html, ready: root => root.querySelectorAll<HTMLButtonElement>('button').forEach(b => { b.onclick = b.dataset.stage ? () => on.go(+b.dataset.stage!) : on.close; }) };
 }
 
-/** Handelsmannen: tre varer til neste bølge starter. */
+/** Handelsmannen: seks varer til neste bølge starter. */
 export function shopPanel(sim: Sim, p: Player, on: { buy: (i: number) => void; close: () => void }): Open {
-  const ico: Record<X.OfferId, string> = { scrap: 'coin', bones: 'bone', tp: 'book', crate: 'blast', core: 'heart', feed: 'star', xp: 'flag' };
   const html = `<div class="tech forge shop"><div class="head"><h2>Handelsmannen</h2><p>Innom etter hver tredje bølge. Reiser videre når neste bølge starter.</p><div class="tp"><i class="ico">${icon('coin')}</i><b>${Math.floor(sim.scrap)}</b> skrap</div><div class="tp"><i class="ico">${icon('bone')}</i><b>${Math.floor(p.bones)}</b> bein</div><button data-close class="main">Tilbake til spillet</button></div>
-    <div class="wares">${sim.offers.map((o, i) => { const d = X.OFFERS[o.k], bones = d.cur === 'bein', poor = (bones ? p.bones : sim.scrap) < o.cost, no = o.sold || poor || !atTrader(sim, p); return `<button data-buy="${i}" class="${no ? 'lock' : 'can'}"><i>${icon(ico[o.k])}</i><b>${d.name}</b><span>${o.k === 'scrap' ? `${X.sackOf(sim.wave)} skrap` : d.text}</span><div class="do ${no ? 'no' : ''}">${o.sold ? 'Solgt' : `${o.cost} ${d.cur}`}</div></button>`; }).join('')}</div></div>`;
+    <div class="wares">${sim.offers.map((o, i) => { const d = X.OFFERS[o.k], bones = d.cur === 'bein', poor = (bones ? p.bones : sim.scrap) < o.cost, no = o.sold || poor || !atTrader(sim, p); return `<button data-buy="${i}" class="${no ? 'lock' : 'can'}"><span class="pic"><img src="${goodsPic(o.k)}" alt=""></span><b>${d.name}</b><span>${o.k === 'scrap' ? `${X.sackOf(sim.wave)} skrap` : d.text}</span><div class="do ${no ? 'no' : ''}">${o.sold ? 'Solgt' : `<i class="ico">${icon(bones ? 'bone' : 'coin')}</i>${o.cost} ${d.cur}`}</div></button>`; }).join('')}</div></div>`;
   return { html, ready: root => root.querySelectorAll<HTMLButtonElement>('button').forEach(b => { b.onclick = b.dataset.buy ? () => on.buy(+b.dataset.buy!) : on.close; }) };
 }
 

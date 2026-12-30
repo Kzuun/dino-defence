@@ -12,7 +12,7 @@ export interface Stage {
 }
 const lane = (name: Side, ...p: [number, number][]) => ({ name, path: [...p, [0, 0] as [number, number]].map(([x, z]) => ({ x, z })) });
 const N1 = lane('nord', [0, -29], [-3, -20], [2, -12]), E1 = lane('øst', [29, 5], [20, 2], [12, 4]), W1 = lane('vest', [-29, 7], [-21, 10], [-12, 5]);
-const S = (id: number, name: string, text: string, o: Omit<Stage, 'id' | 'name' | 'text' | 'seed' | 'waves' | 'tp'> & Partial<Stage>): Stage => ({ id, name, text, seed: 77 + id * 131, waves: 25, tp: id ? 1 : 3, ...o });
+const S = (id: number, name: string, text: string, o: Omit<Stage, 'id' | 'name' | 'text' | 'seed' | 'waves' | 'tp'> & Partial<Stage>): Stage => ({ id, name, text, seed: 77 + id * 131, waves: 25, tp: id ? 2 : 4, ...o });
 export const STAGES: Stage[] = [
   S(0, 'Skogsdalen', 'En rolig dal med tre stier inn', { lanes: [N1, E1, W1], wood: 0.48, rock: 0.2, lakes: 0, hp: 1, scrap: 260, mix: {}, boss: [], elite: 0 }),
   S(1, 'Stranden', 'Flygeøgler kommer inn fra havet', { lanes: [lane('nordøst', [22, -29], [16, -19], [8, -12]), lane('sør', [4, 29], [-2, 20], [3, 11]), lane('vest', [-29, -4], [-19, -8], [-11, -2])], wood: 0.34, rock: 0.25, lakes: 5, hp: 1.35, scrap: 320, mix: { raptor: 5, ptero: 5, raider: 2, trike: 1, spitter: 2 }, boss: ['trex', 'trex', 'apato', 'king'], elite: 0.02 }),

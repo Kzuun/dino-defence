@@ -32,7 +32,7 @@ function build(sim: Sim) {
   for (const s of [...sim.structs.values()].sort((a, b) => a.lvl - b.lvl)) if (B.isGun(s.type) && s.lvl < B.MAX_LEVEL) if (sim.request(1, 'upgrade', { id: s.id })) return;
 }
 /** Tar treet i en fornuftig rekkefølge, smir det beste våpenet og utstyret, og bruker det dyreste våpenet. */
-const ORDER = ['tdmg', 'fort', 'smg', 'trate', 'assault', 'trange', 'salvage', 'tcheap', 'lmg', 'mgspin', 'core', 'bones', 'mgap', 'cansplash', 'tvolley', 'minigun', 'autorep', 'thorns', 'flamelen', 'wavepay', 'flameburn', 'learn', 'mown', 'mtower', 'mwall', 'mscrap'];
+const ORDER = ['tdmg', 'fort', 'smg', 'autodmg', 'trate', 'assault', 'trange', 'salvage', 'tcheap', 'autoevne', 'lmg', 'mgspin', 'tarmor', 'core', 'bones', 'mgap', 'cansplash', 'tboss', 'tvolley', 'tluck', 'minigun', 'autorep', 'mender', 'pulse', 'laststand', 'canstun', 'mgflak', 'thorns', 'flamelen', 'wavepay', 'flameburn', 'flamepool', 'rubble', 'learn', 'mown', 'mtower', 'mwall', 'mscrap'];
 function learn(sim: Sim) {
   const p = sim.players.get(1)!;
   for (const id of ORDER) while (!sim.techWhy(p, id)) sim.request(1, 'tech', { id });

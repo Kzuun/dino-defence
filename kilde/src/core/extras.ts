@@ -56,7 +56,7 @@ export const QUESTS: Record<QuestId, { text: (n: number) => string; need: (wave:
 export const questPay = (wave: number) => ({ scrap: 40 + 7 * wave, bones: 4 + Math.floor(wave / 3) });
 
 /** Handelsmannen kommer etter hver tredje bølge. */
-export type OfferId = 'scrap' | 'bones' | 'tp' | 'crate' | 'core' | 'feed' | 'xp';
+export type OfferId = 'scrap' | 'bones' | 'tp' | 'crate' | 'core' | 'feed' | 'xp' | 'ammo' | 'oil' | 'tonic' | 'horn' | 'bait' | 'planks';
 export const OFFERS: Record<OfferId, { name: string; text: string; cur: 'skrap' | 'bein'; cost: (wave: number) => number }> = {
   scrap: { name: 'Sekk med skrap', text: 'Mye skrap for bein', cur: 'bein', cost: w => 12 + w },
   bones: { name: 'Kasse med bein', text: '25 bein til smia', cur: 'skrap', cost: w => 90 + 12 * w },
@@ -65,7 +65,16 @@ export const OFFERS: Record<OfferId, { name: string; text: string; cur: 'skrap' 
   core: { name: 'Krystallpleie', text: 'Kjernen får fullt liv, og 150 ekstra i neste bølge', cur: 'skrap', cost: w => 60 + 7 * w },
   feed: { name: 'Godbiter', text: 'Dyret ditt slår dobbelt så hardt i neste bølge', cur: 'bein', cost: w => 6 + Math.floor(w / 2) },
   xp: { name: 'Krigshistorier', text: 'Erfaring til figuren din', cur: 'skrap', cost: w => 80 + 10 * w },
+  ammo: { name: 'Ammunisjonskasse', text: 'Tårn og feller gjør 20 % mer skade i neste bølge', cur: 'skrap', cost: w => 80 + 9 * w },
+  oil: { name: 'Våpenolje', text: 'Du gjør 25 % mer skade i neste bølge', cur: 'skrap', cost: w => 50 + 6 * w },
+  tonic: { name: 'Styrkedrikk', text: 'Du har 60 mer liv i neste bølge', cur: 'bein', cost: w => 6 + Math.floor(w / 2) },
+  horn: { name: 'Stridshorn', text: 'Evnene dine lader dobbelt så fort i neste bølge', cur: 'skrap', cost: w => 40 + 5 * w },
+  bait: { name: 'Gyllent lokkemiddel', text: 'En gyllen dinosaur kommer i neste bølge', cur: 'bein', cost: w => 8 + Math.floor(w / 2) },
+  planks: { name: 'Planker og spiker', text: 'Alt du har bygd, blir helt med en gang', cur: 'skrap', cost: w => 40 + 6 * w },
 };
+/** Disse virker i neste bølge, for hele basen. */
+export const BOONS: OfferId[] = ['ammo', 'oil', 'tonic', 'horn', 'bait'];
+export const OFFER_COUNT = 6;
 export const TRADER_EVERY = 3;
 export const sackOf = (wave: number) => 200 + 26 * wave;
 

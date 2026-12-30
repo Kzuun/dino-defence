@@ -64,8 +64,8 @@ test('flokklederen gjør flokken modig, og motløs når den faller', () => { con
 test('gyllen raptor gir belønning, men stikker av', () => { const s = make(); fight(s); const g = put(s, 'gold', 20, 20), n = s.scrap; s.damage(g, 1e6, 1); assert.ok(s.scrap > n + 50 && P(s).stats.gold === 1); const h = put(s, 'gold', 20, 20); run(s, 35); assert.ok(!s.enemies.has(h.id)); });
 test('Kongeøgla går gjennom tre faser', () => { const s = make(); fight(s); const k = put(s, 'king', 0, -40); k.hp = k.max * 0.6; run(s, 0.1); assert.equal(k.stage, 1); assert.ok(s.enemies.size > 3 && k.ward > 0); k.hp = k.max * 0.3; run(s, 0.1); assert.equal(k.stage, 2); s.drain(); run(s, 9); assert.ok(s.events.some(e => e.t === 'spit'), JSON.stringify([k, s.phase])); });
 test('handelsmannen kommer hver tredje bølge og selger én gang', () => {
-  const s = make(), p = P(s); s.wave = 2; s.startWave(); s.queue = []; run(s, 0.1); assert.equal(s.offers.length, 3); const t = traderSpot(s); assert.match(s.request(1, 'buy', { i: 0 }), /handelsmannen/); p.x = t.x; p.z = t.z + 1; p.bones = 500; s.offers[0] = { k: 'tp', cost: 100, sold: false }; const tp = p.tp;
-  assert.equal(s.request(1, 'buy', { i: 0 }), ''); assert.equal(p.tp, tp + 1); assert.notEqual(s.request(1, 'buy', { i: 0 }), ''); assert.equal(Sim.load(JSON.parse(JSON.stringify(s.save()))).offers.length, 3); s.request(1, 'start'); assert.equal(s.trader, null);
+  const s = make(), p = P(s); s.wave = 2; s.startWave(); s.queue = []; run(s, 0.1); assert.equal(s.offers.length, X.OFFER_COUNT); assert.equal(X.OFFER_COUNT, 6); assert.equal(new Set(s.offers.map(o => o.k)).size, 6); const t = traderSpot(s); assert.match(s.request(1, 'buy', { i: 0 }), /handelsmannen/); p.x = t.x; p.z = t.z + 1; p.bones = 500; s.offers[0] = { k: 'tp', cost: 100, sold: false }; const tp = p.tp;
+  assert.equal(s.request(1, 'buy', { i: 0 }), ''); assert.equal(p.tp, tp + 1); assert.notEqual(s.request(1, 'buy', { i: 0 }), ''); assert.equal(Sim.load(JSON.parse(JSON.stringify(s.save()))).offers.length, 6); s.request(1, 'start'); assert.equal(s.trader, null);
 });
 test('oppdrag gir belønning, og prestasjoner gir bein', () => {
   const s = make(), p = P(s); fight(s); s.quest = { k: 'own', n: 0, need: 2, done: false, fail: false }; for (let i = 0; i < 2; i++) s.damage(put(s, 'raptor', 30, 30), 1e6, 1); assert.ok(s.quest.done && p.stats.quests === 1); s.quest = { k: 'alive', n: 0, need: 1, done: false, fail: false }; s.hurtPlayer(p, 1e6, { x: 0, z: 0 }); assert.ok(s.quest.fail);
@@ -81,3 +81,31 @@ test('en base lagret i versjon 0.5 kan åpnes', () => {
   const s = Sim.load({ v: 3, diff: 'lett', stage: 0, best: [12, 3], parts: [1], bases: { 1: structuredClone(b) }, ...b, players: [p] } as any); assert.equal(P(s).stats.boss, 0); assert.ok(P(s).pet); const t = s.travel(1); assert.equal(t.wave, 6); assert.equal([...t.structs.values()][0].spec, 0); assert.deepEqual(Sim.load(JSON.parse(JSON.stringify(t.save()))).save(), t.save());
 });
 void center;
+
+// ---------- Versjon 0.7 ----------
+test('hver vare hos handelsmannen gjør det den sier', () => {
+  const shop = (k: X.OfferId, before?: (s: Sim) => void) => { const s = make(), p = P(s); s.wave = 3; s.best[0] = 6; s.offers = [{ k, cost: 10, sold: false }]; const t = traderSpot(s); p.x = t.x; p.z = t.z + 1; p.bones = 500; s.scrap = 5000; before?.(s); return { s, p, r: s.request(1, 'buy', { i: 0 }) }; };
+  for (const k of X.BOONS) { const { s, p, r } = shop(k); assert.equal(r, '', k); assert.ok(s.boon(k)); assert.ok(Sim.load(JSON.parse(JSON.stringify(s.save()))).boon(k), 'huskes ' + k); if (k === 'tonic') assert.equal(p.hp, s.maxHp(p)); s.request(1, 'start'); if (k === 'bait') assert.ok(s.queue.some(q => q.type === 'gold')); s.queue = []; s.enemies.clear(); run(s, 0.1); assert.equal(s.boons.length, 0, 'over etter bølgen'); assert.ok(p.hp <= s.maxHp(p)); }
+  const w = shop('planks', s => { s.request(1, 'place', { type: 'wall', x: 5, z: 5 }); s.structAt(5, 5)!.hp = 10; }); assert.equal(w.r, ''); assert.equal(w.s.structAt(5, 5)!.hp, w.s.structHp(w.s.structAt(5, 5)!)); assert.equal(shop('planks').r, 'Alt er helt');
+  const a = shop('ammo').s, d = put(a, 'trike', 30, 30); a.damage(d, 100, 0); const hurt = a.drain().filter(e => e.t === 'hurt').at(-1)!; assert.ok(Math.abs(hurt.amount - 120) < 1 || Math.abs(hurt.amount - 60) < 1);
+  const o = shop('oil'), dmg = o.s.gunDamage(o.p); o.s.boons = []; assert.ok(Math.abs(dmg / o.s.gunDamage(o.p) - 1.25) < 1e-9);
+});
+test('de nye egenskapene i treet virker', () => {
+  const s = make(), p = P(s), on = (id: string, n = 1) => { p.tech[id] = n; }; s.scrap = 1e5; p.level = 12;
+  // Kjernepuls, med ventetid
+  fight(s); on('pulse'); const e = put(s, 'raptor', 4, 0); e.hp = e.max = 1e5; s.hurtCore(10); assert.ok(e.hp < 1e5); const left = e.hp; s.hurtCore(10); assert.equal(e.hp, left); s.enemies.clear();
+  // Gjenbruk og portvakt
+  on('rubble'); s.request(1, 'place', { type: 'gate', x: 6, z: 6 }); const g = s.structAt(6, 6)!, c = center(6); on('gatekeep'); p.x = c; p.z = c + 2; run(s, 0.1); assert.ok(g.open, 'åpner'); assert.equal(s.save().structs[0].open, false); p.z = c + 9; run(s, 0.1); assert.ok(!g.open, 'lukker'); put(s, 'raptor', c, c - 4); p.z = c + 2; run(s, 0.05); assert.ok(!g.open, 'fiende nær'); s.enemies.clear();
+  p.z = c + 9; run(s, 0.1); const n = s.scrap; s.hurtStruct(g, 1e6); assert.equal(s.scrap, n + Math.round(B.STRUCTS.gate.cost / 2));
+  // Rull og lad, lommer, billig mørtel, merket bytte
+  on('rollload'); p.mags.rifle = 1; s.request(1, 'roll'); assert.equal(s.clip(p), 1 + Math.ceil(s.clipMax(p) / 3)); const per = s.perScrap(); on('mender', 2); assert.ok(s.perScrap() > per * 1.6);
+  const m = put(s, 'trex', 30, 30); m.mark = 5; m.hp = 1e5; s.damage(m, 100, 0); assert.ok(Math.abs(1e5 - m.hp - 120) < 1); on('tboss', 2); m.mark = 0; m.hp = 1e5; s.damage(m, 100, 0); assert.ok(Math.abs(1e5 - m.hp - 116) < 1); m.slow = 1; on('iceshatter', 2); m.hp = 1e5; s.damage(m, 100, 1); assert.ok(Math.abs(1e5 - m.hp - 112) < 1); s.enemies.clear();
+  // Selvlading
+  on('laser'); on('energievne'); s.request(1, 'equip', { gun: 'laser', slot: 0 }); p.slot = 0; p.mags.laser = 1; run(s, 2); assert.ok(s.clip(p) > 1 && Number.isInteger(s.clip(p)));
+  // Skjoldet gir liv, lommene fylles og byggene tåler mer
+  on('shieldheal'); p.hp = 20; p.hurt = 0; s.dome = { x: p.x, z: p.z, t: 5 }; run(s, 1); assert.ok(p.hp > 30); on('pouch', 2); s.queue = []; s.enemies.clear(); p.throws.frag = 0; run(s, 0.1); assert.equal(p.throws.frag, X.THROW_MAX + 2);
+  s.request(1, 'place', { type: 'mg', x: -6, z: 6 }); const t = s.structAt(-6, 6)!, hp = s.structHp(t); s.request(1, 'tech', { id: 'x' }); on('tarmor', 3); assert.ok(Math.abs(s.structHp(t) / hp - 1.36) < 1e-9);
+});
+test('lagring fra 0.6 får poengene de nye bølgene gir', () => {
+  const s = make(), p = P(s); s.wave = 12; s.best[0] = 12; s.best[1] = 4; p.tp = 3; p.tech = { smg: 1, tdmg: 2 }; const d = JSON.parse(JSON.stringify(s.save())); d.v = 4; delete d.boons; const t = Sim.load(d); assert.equal(P(t).tp, 3 + 12 + 4); assert.deepEqual(P(t).tech, { smg: 1, tdmg: 2 }); assert.equal(t.save().v, 5); assert.equal(P(Sim.load(JSON.parse(JSON.stringify(t.save())))).tp, 19);
+});

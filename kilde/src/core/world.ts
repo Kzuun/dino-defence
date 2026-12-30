@@ -55,10 +55,11 @@ export function act(sim: Sim, p: Player, action: string, a: any): string | null 
   if (action === 'buy') {
     const o = sim.offers[a.i]; if (!o || o.sold || sim.phase !== 'build') return 'Ikke til salgs'; if (!atTrader(sim, p)) return 'Gå bort til handelsmannen';
     const d = X.OFFERS[o.k], bones = d.cur === 'bein'; if ((bones ? p.bones : sim.scrap) < o.cost) return bones ? 'For få bein' : 'For lite skrap';
-    if (o.k === 'feed' && !p.pet) return 'Du har ikke noe dyr ennå';
+    if (o.k === 'feed' && !p.pet) return 'Du har ikke noe dyr ennå'; if (o.k === 'planks' && !fixCost(sim)) return 'Alt er helt';
     if (bones) p.bones -= o.cost; else sim.scrap -= o.cost; o.sold = true; p.stats.trades++;
     if (o.k === 'scrap') sim.scrap += X.sackOf(sim.wave); else if (o.k === 'bones') p.bones += 25; else if (o.k === 'tp') p.tp++; else if (o.k === 'crate') for (const t of X.THROW_ORDER) p.throws[t] += 3;
-    else if (o.k === 'core') { sim.coreHp = sim.coreMax() + 150; } else if (o.k === 'feed') p.fed = true; else sim.gainXp(p, B.xpNeeded(p.level) * 0.6);
+    else if (o.k === 'core') { sim.coreHp = sim.coreMax() + 150; } else if (o.k === 'feed') p.fed = true; else if (o.k === 'planks') { for (const s of sim.structs.values()) s.hp = sim.structHp(s); sim.emit('fixed', { all: true, cost: 0 }); }
+    else if (X.BOONS.includes(o.k)) { sim.boons.push(o.k); if (o.k === 'tonic') for (const q of sim.players.values()) q.hp = sim.maxHp(q); } else sim.gainXp(p, B.xpNeeded(p.level) * 0.6);
     sim.emit('bought', { pid: p.id, k: o.k }); return '';
   }
   if (action === 'pet') { if (!p.pet) return `Dyret ditt klekkes etter bølge ${X.PET_AT}`; p.pet.stay = !p.pet.stay; sim.emit('pet', { pid: p.id, stay: p.pet.stay }); return ''; }
@@ -66,7 +67,7 @@ export function act(sim: Sim, p: Player, action: string, a: any): string | null 
   if (p.dead > 0) return null;
   if (action === 'roll') {
     if (p.roll > 0 || p.rollCd > 0 || p.y > 0) return 'Vent litt'; const i = p.input, l = Math.hypot(i.mx, i.mz);
-    p.rollX = l > 0.1 ? i.mx / l : Math.sin(i.yaw); p.rollZ = l > 0.1 ? i.mz / l : Math.cos(i.yaw); p.roll = X.ROLL.time; p.rollCd = X.ROLL.wait * (1 - 0.1 * sim.gear(p, 'boots')); sim.emit('roll', { pid: p.id }); return '';
+    p.rollX = l > 0.1 ? i.mx / l : Math.sin(i.yaw); p.rollZ = l > 0.1 ? i.mz / l : Math.cos(i.yaw); p.roll = X.ROLL.time; p.rollCd = X.ROLL.wait * (1 - 0.1 * sim.gear(p, 'boots')); if (!p.held && p.reload <= 0 && sim.has(p, 'rollload') && sim.clip(p) < sim.clipMax(p)) p.mags[sim.gunId(p)] = Math.min(sim.clipMax(p), sim.clip(p) + Math.ceil(sim.clipMax(p) / 3)); sim.emit('roll', { pid: p.id }); return '';
   }
   if (action === 'melee') return melee(sim, p);
   if (action === 'throw') {
@@ -77,8 +78,8 @@ export function act(sim: Sim, p: Player, action: string, a: any): string | null 
   if (action === 'ability') {
     const k = a.k as X.AbilityId, d = X.ABILITIES[k]; if (!d) return 'Ukjent evne'; if (p.level < d.level) return `${d.name} låses opp på nivå ${d.level}`; if (sim.phase !== 'wave') return 'Spar den til bølgen'; if ((p.abil[k] ?? 0) > 0) return `${d.name} er klar om ${Math.ceil(p.abil[k]!)} sekunder`;
     p.abil[k] = d.wait;
-    if (k === 'cry') sim.cry = X.CRY.time; else if (k === 'shield') sim.dome = { x: p.x, z: p.z, t: X.SHIELD.time };
-    else { const x = num(a.x), z = num(a.z); for (let i = 0; i < X.STRIKE.n; i++) { const w = i * 2.4, r = i ? 1.2 + (i % 4) * 1.5 : 0; sim.bombs.push({ at: sim.time + 1 + i * 0.16, x: x + Math.cos(w) * r, z: z + Math.sin(w) * r, by: p.id, dmg: X.STRIKE.dmg * X.power(p.level) }); } }
+    if (k === 'cry') sim.cry = X.CRY.time + 2 * sim.rank(p, 'crylong'); else if (k === 'shield') sim.dome = { x: p.x, z: p.z, t: X.SHIELD.time };
+    else { const x = num(a.x), z = num(a.z); for (let i = 0; i < X.STRIKE.n + 4 * sim.rank(p, 'strikemore'); i++) { const w = i * 2.4, r = i ? 1.2 + (i % 4) * 1.5 : 0; sim.bombs.push({ at: sim.time + 1 + i * 0.16, x: x + Math.cos(w) * r, z: z + Math.sin(w) * r, by: p.id, dmg: X.STRIKE.dmg * X.power(p.level) }); } }
     sim.emit('ability', { pid: p.id, k, x: a.x ?? p.x, z: a.z ?? p.z }); return '';
   }
   const s = a.id ? sim.structs.get(a.id) : undefined;
@@ -94,7 +95,7 @@ export function act(sim: Sim, p: Player, action: string, a: any): string | null 
 }
 const num = (v: any) => (Number.isFinite(v) ? v : 0);
 export const specCost = (s: { type: B.StructType }) => Math.round(B.STRUCTS[s.type].cost * X.SPEC_COST);
-export const fixCost = (sim: Sim) => { let n = 0; for (const s of sim.structs.values()) n += Math.max(0, sim.structHp(s) - s.hp); return n < 1 ? 0 : n / B.REPAIR_HP_PER_SCRAP; };
+export const fixCost = (sim: Sim) => { let n = 0; for (const s of sim.structs.values()) n += Math.max(0, sim.structHp(s) - s.hp); return n < 1 ? 0 : n / sim.perScrap(); };
 export function remember(sim: Sim, u: Undo) { if (sim.phase !== 'build') return; sim.undos.push(u); if (sim.undos.length > 40) sim.undos.shift(); }
 function undo(sim: Sim, p: Player): string {
   if (sim.phase !== 'build') return 'Bare mellom bølgene'; const u = sim.undos.at(-1); if (!u) return 'Ingenting å angre';
@@ -129,23 +130,23 @@ export function traderSpot(sim: Sim) {
 }
 /** Det som skjer når en bølge er over: dyret klekkes, handelsmannen kommer, kastevåpnene fylles. */
 export function rest(sim: Sim) {
-  sim.zones.clear(); sim.lobs.clear(); sim.bombs = []; sim.dome = null; sim.cry = 0; sim.undos = [];
+  sim.zones.clear(); sim.lobs.clear(); sim.bombs = []; sim.dome = null; sim.cry = 0; sim.undos = []; sim.boons = [];
   for (const p of sim.players.values()) {
-    for (const t of X.THROW_ORDER) p.throws[t] = Math.max(X.THROW_MAX, p.throws[t]); p.fed = false; p.roll = 0;
-    if (p.pet) { p.pet.down = 0; p.pet.hp = petHp(p); }
+    p.hp = Math.min(p.hp, sim.maxHp(p)); for (const t of X.THROW_ORDER) p.throws[t] = Math.max(X.THROW_MAX + sim.rank(p, 'pouch'), p.throws[t]); p.fed = false; p.roll = 0;
+    if (p.pet) { p.pet.down = 0; p.pet.hp = petHp(p, sim); }
   }
   hatch(sim, true);
   sim.offers = []; if (sim.wave > 0 && sim.wave % X.TRADER_EVERY === 0) {
-    const pool = (Object.keys(X.OFFERS) as X.OfferId[]).filter(k => k !== 'feed' || [...sim.players.values()].some(p => p.pet)); while (sim.offers.length < 3) { const k = pool.splice(Math.floor(sim.rand() * pool.length), 1)[0]; sim.offers.push({ k, cost: X.OFFERS[k].cost(sim.wave), sold: false }); }
+    const pool = (Object.keys(X.OFFERS) as X.OfferId[]).filter(k => k !== 'feed' || [...sim.players.values()].some(p => p.pet)); const cut = 1 - 0.1 * sim.team('tradecut'); while (sim.offers.length < X.OFFER_COUNT) { const k = pool.splice(Math.floor(sim.rand() * pool.length), 1)[0]; sim.offers.push({ k, cost: Math.round(X.OFFERS[k].cost(sim.wave) * cut), sold: false }); }
     sim.emit('trader', {});
   }
 }
-export function hatch(sim: Sim, tell = false) { if (Math.max(...sim.best) >= X.PET_AT) for (const p of sim.players.values()) if (!p.pet) { p.pet = { x: p.x + 1.5, z: p.z + 1, yaw: 0, hp: petHp(p), down: 0, stay: false, cd: 0, target: 0, moving: false }; if (tell) sim.emit('hatched', { pid: p.id }); } }
-export const petHp = (p: Player) => X.PET.hp * X.power(p.level);
+export function hatch(sim: Sim, tell = false) { if (Math.max(...sim.best) >= X.PET_AT) for (const p of sim.players.values()) if (!p.pet) { p.pet = { x: p.x + 1.5, z: p.z + 1, yaw: 0, hp: petHp(p, sim), down: 0, stay: false, cd: 0, target: 0, moving: false }; if (tell) sim.emit('hatched', { pid: p.id }); } }
+export const petHp = (p: Player, sim: Sim) => X.PET.hp * X.power(p.level) * (1 + 0.25 * sim.rank(p, 'petpack'));
 /** Slår bølgen til: oppdrag, og kanskje en gyllen dinosaur. */
 export function waveBegins(sim: Sim) {
   sim.undos = []; sim.offers = []; sim.combos = {}; newQuest(sim); sim.coreClean = true; sim.boltT = 3;
-  if (sim.wave >= 2 && sim.rand() < 0.2) sim.queue.push({ at: 6 + sim.rand() * 10, type: 'gold', lane: Math.floor(sim.rand() * sim.grid.lanes.length) });
+  if (sim.boon('bait') || (sim.wave >= 2 && sim.rand() < 0.2)) sim.queue.push({ at: 6 + sim.rand() * 10, type: 'gold', lane: Math.floor(sim.rand() * sim.grid.lanes.length) });
 }
 export function waveEnds(sim: Sim) {
   const q = sim.quest; if (q && !q.done && !q.fail && (q.k === 'alive' || q.k === 'core')) pay(sim); sim.quest = null;
@@ -165,7 +166,8 @@ export function awards(sim: Sim) {
 export function tick(sim: Sim, dt: number) {
   if (Math.floor(sim.time) !== Math.floor(sim.time - dt)) awards(sim);
   if (sim.cry > 0) sim.cry -= dt; if (sim.dome && (sim.dome.t -= dt) <= 0) sim.dome = null;
-  for (const p of sim.players.values()) { if (p.throwCd > 0) p.throwCd -= dt; if (p.meleeCd > 0) p.meleeCd -= dt; if (p.rollCd > 0) p.rollCd -= dt; for (const k of X.ABILITY_ORDER) if (p.abil[k]) p.abil[k] = Math.max(0, p.abil[k]! - dt); if (p.pet) tickPet(sim, p, p.pet, dt); }
+  for (const p of sim.players.values()) { if (p.throwCd > 0) p.throwCd -= dt; if (p.meleeCd > 0) p.meleeCd -= dt; if (p.rollCd > 0) p.rollCd -= dt; for (const k of X.ABILITY_ORDER) if (p.abil[k]) p.abil[k] = Math.max(0, p.abil[k]! - dt * (sim.boon('horn') ? 2 : 1)); if (p.pet) tickPet(sim, p, p.pet, dt); }
+  if (sim.dome && sim.team('shieldheal')) { const d = sim.dome; for (const p of sim.players.values()) if (!p.dead && Math.hypot(p.x - d.x, p.z - d.z) < X.SHIELD.r) p.hp = Math.min(sim.maxHp(p), p.hp + 14 * dt); for (const s of sim.structs.values()) if (Math.hypot(center(s.x) - d.x, center(s.z) - d.z) < X.SHIELD.r) s.hp = Math.min(sim.structHp(s), s.hp + sim.structHp(s) * 0.04 * dt); }
   for (const o of [...sim.lobs.values()]) {
     o.t -= dt; o.vy -= G * dt; o.x += o.vx * dt; o.y += o.vy * dt; o.z += o.vz * dt; if (o.t > 0) continue; sim.lobs.delete(o.id); land(sim, o);
   }
@@ -187,23 +189,23 @@ function land(sim: Sim, o: Lob) {
     for (const p of sim.players.values()) if (!p.dead && p.y < 1.2 && Math.hypot(p.x - o.tx, p.z - o.tz) < o.splash + 0.3) sim.hurtPlayer(p, o.dmg, { x: o.x, z: o.z });
     for (const s of [...sim.structs.values()]) if (!B.isTrap(s.type) && Math.hypot(center(s.x) - o.tx, center(s.z) - o.tz) < o.splash + 0.7) sim.hurtStruct(s, o.dmg * 0.8);
     if (coreDistance(o.tx, o.tz) < 0.5) sim.hurtCore(o.dmg);
-  } else { sim.how = o.by ? 'throw' : ''; sim.blast(o.tx, 0.3, o.tz, o.dmg, o.splash, o.by, o.kind); sim.how = ''; }
+  } else { sim.how = o.by ? 'throw' : ''; sim.blast(o.tx, 0.3, o.tz, o.dmg, o.splash, o.by, o.kind); sim.how = ''; if (o.kind === 'stone' && sim.team('catfire')) zone(sim, 'fire', o.tx, o.tz, 2.3, 4, 4 + o.dmg * 0.07, 0); }
 }
 function tickPet(sim: Sim, p: Player, t: Pet, dt: number) {
-  if (t.down > 0) { t.down -= dt; if (t.down <= 0) { t.hp = petHp(p); t.x = p.x + 1; t.z = p.z + 1; sim.emit('petup', { pid: p.id }); } return; }
-  t.cd -= dt; t.hp = Math.min(petHp(p), t.hp + petHp(p) * 0.02 * dt); let e = sim.enemies.get(t.target);
+  if (t.down > 0) { t.down -= dt; if (t.down <= 0) { t.hp = petHp(p, sim); t.x = p.x + 1; t.z = p.z + 1; sim.emit('petup', { pid: p.id }); } return; }
+  t.cd -= dt; t.hp = Math.min(petHp(p, sim), t.hp + petHp(p, sim) * 0.02 * dt); let e = sim.enemies.get(t.target);
   const home = t.stay ? t : p; if (!e || e.under || e.y > 2 || Math.hypot(e.x - p.x, e.z - p.z) > 15) { let best = t.stay ? 8 : 11; e = undefined; for (const o of sim.enemies.values()) { const d = Math.hypot(o.x - home.x, o.z - home.z); if (!o.under && o.y < 2 && d < best) { best = d; e = o; } } t.target = e?.id ?? 0; }
   const gx = e ? e.x : p.x - Math.sin(p.input.yaw) * 1.8 + Math.cos(p.input.yaw) * 1.4, gz = e ? e.z : p.z - Math.cos(p.input.yaw) * 1.8 - Math.sin(p.input.yaw) * 1.4, dx = gx - t.x, dz = gz - t.z, d = Math.hypot(dx, dz), stop = e ? B.ENEMIES[e.type].r + 0.9 : 0.5;
   if (!e && !t.stay && d > 26) { t.x = p.x + 1; t.z = p.z + 1; return; }
   t.moving = d > stop && (!!e || !t.stay); if (e || t.moving) t.yaw += diff(t.yaw, Math.atan2(dx, dz)) * Math.min(1, dt * 9);
   if (t.moving) { const v = Math.min(X.PET.speed * (e ? 1.1 : d > 6 ? 1.15 : 0.8), (d - stop) * 6) * dt; t.x += dx / d * v; t.z += dz / d * v; sim.pushOut(t, 0.45, (x, z) => sim.walkable(x, z)); for (const s of sim.around(t)) if (B.isBarrier(s.type) && !s.open) sim.wallPush(t, 0.4, s); }
-  else if (e && t.cd <= 0) { t.cd = X.PET.wait; sim.emit('bite', { pid: p.id }); sim.how = 'pet'; sim.damage(e, X.PET.dmg * X.power(p.level) * (p.fed ? 2 : 1), p.id, false, e.x, e.y + 1, e.z, true); sim.how = ''; }
+  else if (e && t.cd <= 0) { t.cd = X.PET.wait; sim.emit('bite', { pid: p.id }); sim.how = 'pet'; sim.damage(e, X.PET.dmg * X.power(p.level) * (1 + 0.25 * sim.rank(p, 'petpack')) * (p.fed ? 2 : 1), p.id, false, e.x, e.y + 1, e.z, true); sim.how = ''; }
 }
 export function hurtPet(sim: Sim, x: number, z: number, r: number, dmg: number) { for (const p of sim.players.values()) { const t = p.pet; if (!t || t.down > 0 || Math.hypot(t.x - x, t.z - z) > r) continue; t.hp -= dmg; if (t.hp <= 0) { t.down = X.PET.back; sim.emit('petdown', { pid: p.id }); } } }
 
 /** Egen oppførsel for de nye fiendene. true betyr at de vanlige reglene skal hoppes over. */
 export function tickSpecial(sim: Sim, e: Enemy, dt: number): boolean {
-  if (e.brave > 0) e.brave -= dt; if (e.stunCd > 0) e.stunCd -= dt; if (e.ward > 0) e.ward -= dt;
+  if (e.brave > 0) e.brave -= dt; if (e.stunCd > 0) e.stunCd -= dt; if (e.mark > 0) e.mark -= dt; if (e.ward > 0) e.ward -= dt;
   if (e.stun > 0) { e.stun -= dt; e.moving = false; return true; }
   if (e.type === 'gold') {
     e.age += dt; if (e.age > 34) { sim.enemies.delete(e.id); sim.emit('fled', { id: e.id, x: e.x, z: e.z }); return true; }
@@ -237,5 +239,13 @@ export function tickCatapult(sim: Sim, s: Struct) {
   if (!at) { s.cd = 0.4; return; }
   const q = Math.hypot(at.x - x, at.z - z), t = 0.9 + q * 0.03, lead = at.moving ? B.ENEMIES[at.type].speed * sim.pace(at) * t * 0.8 : 0, tx = at.x + Math.sin(at.yaw) * lead, tz = at.z + Math.cos(at.yaw) * lead;
   s.cd = 1 / d.rate! / (sim.cry > 0 ? X.CRY.rate : 1); s.yaw = Math.atan2(tx - x, tz - z); lob(sim, 'stone', x, 3, z, tx, tz, t, sim.towerDamage(s), d.splash! * (1 + 0.05 * s.lvl), 0); sim.emit('hurl', { id: s.id });
+}
+/** Portvakten: porter åpner seg for spilleren og lukker seg igjen. look = 1 betyr at vakten åpnet den. */
+export function gates(sim: Sim) {
+  for (const s of sim.structs.values()) if (s.type === 'gate') {
+    const x = center(s.x), z = center(s.z), near = (r: number) => [...sim.players.values()].some(p => !p.dead && Math.hypot(p.x - x, p.z - z) < r), foe = (r: number) => [...sim.enemies.values()].some(e => !e.under && e.y < 2 && Math.hypot(e.x - x, e.z - z) < r + B.ENEMIES[e.type].r);
+    if (!s.open) { if (near(2.6) && !foe(5)) { s.open = true; s.look = 1; } else continue; } else { if (s.look !== 1 || near(3.2) || foe(1.4)) continue; s.open = false; s.look = 0; }
+    sim.dirty = true; sim.emit('gate', { id: s.id, open: s.open });
+  }
 }
 void techById;

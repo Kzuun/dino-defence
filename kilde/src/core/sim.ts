@@ -4,7 +4,7 @@
  * leses fra events. Dermed kan den samme koden senere kjøre hos en vert i flerspiller.
  */
 import * as B from './balance.ts';
-import { FREE, GEAR, gunDef, GUNS, MODS, MOD_CLIP, MOD_DMG, MOD_RELOAD, noMods, SLOTS, SPECIAL, SPECIAL_AT, TECH, techById, type GearId, type GunId, type ModKey, type Mods, type WeaponDef } from './arsenal.ts';
+import { FAMILY, FREE, GEAR, gunDef, GUNS, MODS, MOD_CLIP, MOD_DMG, MOD_RELOAD, noMods, SLOTS, SPECIAL, SPECIAL_AT, TECH, techById, type GearId, type GunId, type ModKey, type Mods, type WeaponDef } from './arsenal.ts';
 import * as X from './extras.ts';
 import * as W from './world.ts';
 import { endlessWave, BONUS, OPENS_AT, PART_BONES, PARTS_NEEDED, STAGES, wavesFor } from './stages.ts';
@@ -18,7 +18,7 @@ export interface Enemy {
   id: number; type: B.EnemyType; x: number; z: number; yaw: number; hp: number; max: number;
   cd: number; windup: number; hit: Target | null; moving: boolean; burn: number; burnBy: number; burnD: number; slow: number; cold: number; off: number; y: number; under: boolean; roost: number; elite: boolean;
   /** Svimmel, modig nær flokklederen, skjermet mellom fasene, alder og fase. */
-  stun: number; stunCd: number; brave: number; ward: number; age: number; stage: number; burnHow: string;
+  stun: number; stunCd: number; mark: number; brave: number; ward: number; age: number; stage: number; burnHow: string;
 }
 export interface Held { type: B.GunType; ammo: number; max: number; lvl: number; src: number }
 export interface Input {
@@ -78,6 +78,8 @@ export class Sim {
   dome: { x: number; z: number; t: number } | null = null;
   quest: W.Quest | null = null;
   offers: W.Offer[] = [];
+  /** Det som er kjøpt av handelsmannen og virker i neste bølge. */
+  boons: X.OfferId[] = [];
   undos: W.Undo[] = [];
   combos: Record<string, number> = {};
   endless = false;
@@ -115,8 +117,8 @@ export class Sim {
   gear(p: Player | undefined, g: GearId) { return p?.gear[g] ?? 0; }
   /** Kan dette bygges? De fem første trenger ingen teknologi. */
   unlocked(t: B.StructType) { return !techById.has(t) || this.team(t) > 0; }
-  maxHp(p: Player) { return B.PLAYER_HP + 25 * this.perk(p, 'hp') + B.LEVEL_UP_HP * Math.min(30, p.level - 1); }
-  coreMax() { return Math.round((B.CORE_HP + 200 * this.team('core')) * (1 + 0.06 * this.team('mwall'))); }
+  maxHp(p: Player) { return (this.boon('tonic') ? 60 : 0) + B.PLAYER_HP + 25 * this.perk(p, 'hp') + B.LEVEL_UP_HP * Math.min(30, p.level - 1); }
+  coreMax() { return Math.round((B.CORE_HP + 170 * this.team('core')) * (1 + 0.06 * this.team('mwall'))); }
   owns(p: Player, g: GunId) { return this.has(p, g); }
   gunId(p: Player): GunId { return p.slots[p.slot] ?? 'rifle'; }
   weapon(p: Player): WeaponDef { return p.held ? B.WEAPONS[p.held.type] : this.smithed(p, this.gunId(p)); }
@@ -150,8 +152,8 @@ export class Sim {
     if (p.tp < t.cost) return `Mangler ${t.cost - p.tp} poeng`;
     return '';
   }
-  structHp(s: { type: B.StructType; lvl: number }) { return B.STRUCTS[s.type].hp * B.LEVEL_HP[s.lvl - 1] * (B.isBarrier(s.type) ? 1 + 0.15 * this.team('fort') + 0.06 * this.team('mwall') : 1); }
-  range(s: Struct) { return B.STRUCTS[s.type].range! * B.LEVEL_RANGE[s.lvl - 1] * (B.isGun(s.type) ? 1 + 0.05 * this.team('trange') : 1) * (s.type === 'flame' ? 1 + 0.12 * this.team('flamelen') : 1) * (this.spec(s)?.range ?? 1) * (B.isGun(s.type) && this.skyNow() === 'natt' && !this.lit(s) ? X.NIGHT_RANGE : 1); }
+  structHp(s: { type: B.StructType; lvl: number }) { return B.STRUCTS[s.type].hp * B.LEVEL_HP[s.lvl - 1] * (B.isBarrier(s.type) ? 1 + 0.12 * this.team('fort') + 0.06 * this.team('mwall') : B.isTrap(s.type) ? 1 : 1 + 0.12 * this.team('tarmor')); }
+  range(s: Struct) { return B.STRUCTS[s.type].range! * B.LEVEL_RANGE[s.lvl - 1] * (B.isGun(s.type) ? 1 + 0.04 * this.team('trange') : 1) * (s.type === 'flame' ? 1 + 0.1 * this.team('flamelen') : 1) * (this.spec(s)?.range ?? 1) * (B.isGun(s.type) && this.skyNow() === 'natt' && !this.lit(s) ? X.NIGHT_RANGE : 1); }
   spec(s: Struct) { return s.spec && B.isGun(s.type) ? X.SPECS[s.type][s.spec - 1] : undefined; }
   /** Været i bølgen som er i gang. Mellom bølgene er det alltid dag. */
   skyNow(): X.Sky { return this.phase === 'wave' ? X.skyFor(this.stage, this.wave + 1) : 'dag'; }
@@ -160,7 +162,7 @@ export class Sim {
   get trader() { return this.phase === 'build' && this.offers.length ? (this.spotAt ??= W.traderSpot(this)) : null; }
   spotAt: { x: number; z: number } | null = null;
   volley(s: Struct) { return s.lvl < B.MAX_LEVEL ? 1 : this.team('tvolley') ? B.VOLLEY_TECH : B.VOLLEY; }
-  upgradeCost(s: Struct) { return s.lvl >= B.MAX_LEVEL ? 0 : Math.round(B.STRUCTS[s.type].cost * B.UPGRADE_COST[s.lvl] * (1 - 0.12 * this.team('tcheap'))); }
+  upgradeCost(s: Struct) { return s.lvl >= B.MAX_LEVEL ? 0 : Math.round(B.STRUCTS[s.type].cost * B.UPGRADE_COST[s.lvl] * (1 - 0.1 * this.team('tcheap'))); }
   sellValue(s: Struct) {
     let paid = B.STRUCTS[s.type].cost;
     for (let l = 1; l < s.lvl; l++) paid += Math.round(B.STRUCTS[s.type].cost * B.UPGRADE_COST[l]);
@@ -337,7 +339,7 @@ export class Sim {
           for (const e of this.enemies.values()) if (!e.under && !B.ENEMIES[e.type].fly && edgeDistance(e.x, e.z, s.x, s.z) < B.ENEMIES[e.type].r) return 'En fiende står i porten';
           for (const q of this.players.values()) if (!q.dead && toCell(q.x) === s.x && toCell(q.z) === s.z) return 'Du står i porten';
         }
-        s.open = !s.open; this.dirty = true;
+        s.open = !s.open; s.look = 0; this.dirty = true;
         this.emit('gate', { id: s.id, open: s.open });
         return '';
       }
@@ -393,11 +395,15 @@ export class Sim {
   relocate(s: Struct, x: number, z: number) { this.cells.delete(idx(s.x, s.z)); s.x = x; s.z = z; this.cells.set(idx(x, z), s.id); this.dirty = true; this.spotAt = null; }
   restore(s: Struct) { this.structs.set(s.id, s); this.cells.set(idx(s.x, s.z), s.id); this.dirty = true; }
   hurtStruct(s: Struct, dmg: number) { s.hp -= dmg * this.shelter(center(s.x), center(s.z)); this.emit('structhit', { id: s.id }); if (s.hp <= 0) this.removeStruct(s, true); }
-  hurtCore(dmg: number) { dmg *= this.shelter(0, 0); this.coreHp = Math.max(0, this.coreHp - dmg); this.coreClean = false; W.failQuest(this, 'core'); this.emit('corehit', { dmg }); }
+  hurtCore(dmg: number) { dmg *= this.shelter(0, 0); this.coreHp = Math.max(0, this.coreHp - dmg); this.coreClean = false; W.failQuest(this, 'core'); this.emit('corehit', { dmg });
+    if (this.team('pulse') && this.time >= this.pulseAt && this.coreHp > 0) { this.pulseAt = this.time + 8; this.blast(0, 0.4, 0, 55 * B.waveHp(this.wave), 9, 0, 'pulse'); }
+  }
+  pulseAt = 0;
   /** Hvor mye av skaden som slipper gjennom kuppelen. */
   shelter(x: number, z: number) { return this.dome && Math.hypot(this.dome.x - x, this.dome.z - z) < X.SHIELD.r ? X.SHIELD.keep : 1; }
   around(o: { x: number; z: number }) { const cx = toCell(o.x), cz = toCell(o.z), l: Struct[] = []; for (let x = cx - 1; x <= cx + 1; x++) for (let z = cz - 1; z <= cz + 1; z++) { const s = this.structAt(x, z); if (s) l.push(s); } return l; }
   removeStruct(s: Struct, destroyed: boolean) {
+    if (destroyed && B.isBarrier(s.type) && this.team('rubble')) { let paid = B.STRUCTS[s.type].cost; for (let l = 1; l < s.lvl; l++) paid += B.STRUCTS[s.type].cost * B.UPGRADE_COST[l]; this.scrap += Math.round(paid / 2); }
     this.structs.delete(s.id); this.cells.delete(idx(s.x, s.z)); this.dirty = true;
     this.emit(destroyed ? 'destroyed' : 'sold', { id: s.id, type: s.type, x: center(s.x), z: center(s.z) });
   }
@@ -412,7 +418,7 @@ export class Sim {
     const l = this.grid.lanes[lane][0], d = B.ENEMIES[type], elite = this.phase === 'wave' && this.wave > 3 && this.rand() < this.info.elite * (d.boss ? 3 : 1), j = () => (this.rand() - 0.5) * 5;
     const max = d.hp * B.waveHp(this.stage === BONUS ? this.wave * 2.5 : this.wave, B.DIFFICULTY[this.diff].late) * this.info.hp * (elite ? B.ELITE_HP : 1) * B.DIFFICULTY[this.diff].hp;
     const e: Enemy = { id: this.nextId++, type, x: l.x * B.CELL + j(), z: l.z * B.CELL + j(), yaw: Math.atan2(-l.x, -l.z), hp: max, max,
-      cd: 0.5, windup: 0, hit: null, moving: true, burn: 0, burnBy: 0, burnD: 0, slow: 0, cold: 0, off: (this.rand() - 0.5) * 1.1, y: d.fly ?? 0, under: !!d.dig, roost: 0, elite: elite && type !== 'gold', stun: 0, stunCd: 0, brave: 0, ward: 0, age: 0, stage: 0, burnHow: '' };
+      cd: 0.5, windup: 0, hit: null, moving: true, burn: 0, burnBy: 0, burnD: 0, slow: 0, cold: 0, off: (this.rand() - 0.5) * 1.1, y: d.fly ?? 0, under: !!d.dig, roost: 0, elite: elite && type !== 'gold', stun: 0, stunCd: 0, mark: 0, brave: 0, ward: 0, age: 0, stage: 0, burnHow: '' };
     this.enemies.set(e.id, e);
     this.emit('spawn', { id: e.id, type });
     return e;
@@ -428,7 +434,7 @@ export class Sim {
       this.waveTime += dt;
       while (this.queue.length && this.queue[0].at <= this.waveTime) { const q = this.queue.shift()!; this.spawn(q.type, q.lane); }
     }
-    W.tick(this, dt);
+    W.tick(this, dt); if (this.team('gatekeep')) W.gates(this);
     this.separate();
     for (const e of this.enemies.values()) this.tickEnemy(e, dt);
     for (const s of this.structs.values()) if (s.gun) this.tickTurret(s, dt); else if (!B.isGun(s.type)) this.tickBuilt(s, dt);
@@ -442,7 +448,7 @@ export class Sim {
     W.waveEnds(this); this.wave++;
     // Poeng får man bare første gang en bølge slås, så det lønner seg å gå videre.
     const first = this.wave > this.best[this.stage], tp = !first ? 0 : this.wave > this.waves.length ? 1 : this.info.tp, was = STAGES.map((_, i) => this.open(i)); this.best[this.stage] = Math.max(this.best[this.stage], this.wave);
-    const bonus = Math.round(B.waveBonus(this.wave) * B.DIFFICULTY[this.diff].scrap * (1 + 0.15 * this.team('wavepay')));
+    const bonus = Math.round(B.waveBonus(this.wave) * B.DIFFICULTY[this.diff].scrap * (1 + 0.12 * this.team('wavepay')));
     let made = 0;
     for (const s of this.structs.values()) { if (s.type === 'scrapper') made += Math.round(B.STRUCTS.scrapper.dmg! * s.lvl); if (s.type === 'mine') s.open = false; if (B.isTrap(s.type)) s.look = 0; }
     this.scrap += bonus + made;
@@ -514,6 +520,7 @@ export class Sim {
     this.findParts(p); p.hurt += dt;
     if (p.hurt > 5) p.hp = Math.min(this.maxHp(p), p.hp + 14 * (1 + 0.4 * this.perk(p, 'regen')) * (1 + 0.5 * this.gear(p, 'kit')) * dt);
     p.cd -= dt;
+    if (!i.fire && p.reload <= 0 && Math.floor(this.time * 3) !== Math.floor((this.time - dt) * 3) && this.knack(p, 'energi') && this.clip(p) < this.clipMax(p)) p.mags[this.gunId(p)] = Math.min(this.clipMax(p), this.clip(p) + Math.ceil(this.clipMax(p) * 0.05));
     if (p.reload > 0) { p.reload -= dt; if (p.reload <= 0) p.mags[this.gunId(p)] = this.clipMax(p); }
     if (p.roll > 0) return;
     // Er magasinet tomt og noe er helt inntil deg, slår du i stedet.
@@ -524,13 +531,18 @@ export class Sim {
   repair(p: Player, id: number, dt: number) {
     const s = this.structs.get(id);
     if (!s || edgeDistance(p.x, p.z, s.x, s.z) > B.REACH) return;
-    const want = Math.min(this.structHp(s) - s.hp, B.REPAIR_RATE * (1 + 0.4 * this.perk(p, 'repair')) * dt, this.scrap * B.REPAIR_HP_PER_SCRAP);
+    const want = Math.min(this.structHp(s) - s.hp, B.REPAIR_RATE * (1 + 0.4 * this.perk(p, 'repair')) * dt, this.scrap * this.perScrap());
     if (want <= 0) return;
-    s.hp += want; this.scrap = Math.max(0, this.scrap - want / B.REPAIR_HP_PER_SCRAP);
+    s.hp += want; this.scrap = Math.max(0, this.scrap - want / this.perScrap());
     this.emit('repair', { pid: p.id, id });
   }
   /** Skade per kule med alt spilleren har av bonuser. */
-  gunDamage(p: Player) { return this.weapon(p).dmg * (p.held ? B.LEVEL_DMG[p.held.lvl - 1] * (1 + 0.15 * this.gear(p, 'gloves')) : 1) * (1 + 0.12 * this.perk(p, 'dmg')) * (1 + B.LEVEL_UP_DMG * Math.min(30, p.level - 1)) * (1 + 0.03 * this.rank(p, 'mown')); }
+  gunDamage(p: Player) { return this.weapon(p).dmg * (p.held ? B.LEVEL_DMG[p.held.lvl - 1] * (1 + 0.15 * this.gear(p, 'gloves')) : 1) * (1 + 0.12 * this.perk(p, 'dmg')) * (1 + B.LEVEL_UP_DMG * Math.min(30, p.level - 1)) * (1 + 0.03 * this.rank(p, 'mown')) * (p.held ? 1 : 1 + 0.05 * this.rank(p, FAMILY[this.gunId(p)] + 'dmg')) * (this.boon('oil') ? 1.25 : 1); }
+  /** Har spilleren egenskapen til våpenet i hånden? */
+  knack(p: Player, family: string) { return !p.held && FAMILY[this.gunId(p)] === family && this.has(p, family + 'evne'); }
+  boon(k: X.OfferId) { return this.boons.includes(k); }
+  /** Hvor mye liv ett skrap reparerer. */
+  perScrap() { return B.REPAIR_HP_PER_SCRAP / (1 - 0.2 * this.team('mender')); }
   heldVolley(p: Player) { return p.held && p.held.lvl >= B.MAX_LEVEL ? (this.team('tvolley') ? B.VOLLEY_TECH : B.VOLLEY) : 1; }
   fire(p: Player) {
     const w = this.weapon(p), type: string = p.held?.type ?? this.gunId(p), i = p.input;
@@ -538,7 +550,7 @@ export class Sim {
       if (p.reload > 0) return;
       const left = this.clip(p);
       if (left <= 0) { this.request(p.id, 'reload'); return; }
-      p.mags[this.gunId(p)] = left - 1;
+      if (!this.knack(p, 'auto') || this.rand() >= 0.2) p.mags[this.gunId(p)] = left - 1;
     } else {
       if (p.held.ammo <= 0) { p.cd = 0.4; this.emit('empty', { pid: p.id }); return; }
       p.held.ammo--;
@@ -559,9 +571,10 @@ export class Sim {
         if (w.kind !== 'hit' || !hit.e) { any ||= !!hit.e; break; }
         any = true; hits.push(hit.e);
         const m = hit.m > 1.2 ? hit.m * weak : hit.m;
-        if (w.burn) this.ignite(hit.e, p.id);
+        if (w.burn) this.ignite(hit.e, p.id); if (hit.m > 1.2 && this.knack(p, 'presisjon')) { hit.e.mark = 5; this.emit('mark', { id: hit.e.id }); }
         if (w.chain) this.chain(hit.e, dmg * 0.7, w.chain, p.id);
         this.damage(hit.e, dmg * m, p.id, hit.m > 1.2, i.ox + dx * hit.d, i.oy + dy * hit.d, i.oz + dz * hit.d);
+        if (hit.d < 11 && this.knack(p, 'hagle') && this.enemies.has(hit.e.id) && B.ENEMIES[hit.e.type].r < 1) W.stun(this, hit.e, 0.45);
       }
       const tx = i.ox + dx * end, ty = i.oy + dy * end, tz = i.oz + dz * end; ends.push([tx, ty, tz]);
       if (w.kind === 'cone') { if (!k) this.cone(p.x, p.z, Math.atan2(tx - p.x, tz - p.z), w.range, dmg * (top > 1 ? 1.8 : 1), p.id, !!w.burn, w.slow ?? 0); }
@@ -598,11 +611,13 @@ export class Sim {
   }
 
   // ---------- Skade ----------
+  /** Tårn og feller har nummer 0 som eier. */
   damage(e: Enemy, amount: number, by: number, crit = false, x = e.x, y = e.y + 1.2, z = e.z, heat = false) {
     if (!this.enemies.has(e.id)) return;
     if (B.ENEMIES[e.type].armor && amount < 30 && !heat) amount *= 0.5;
     const pl = by ? this.players.get(by) : undefined;
-    if (e.brave > 0) amount *= 0.8; if (e.ward > 0) amount *= 0.25;
+    if (e.brave > 0) amount *= 0.8; if (e.ward > 0) amount *= 0.25; if (e.slow > 0) amount *= 1 + 0.06 * this.team('iceshatter');
+    if (!by) { if (e.mark > 0) amount *= 1.2; if (e.elite || B.ENEMIES[e.type].boss) amount *= 1 + 0.08 * this.team('tboss'); if (this.boon('ammo')) amount *= 1.2; }
     if (!by) for (const l of this.lamps) if (Math.hypot(center(l.x) - e.x, center(l.z) - e.z) < this.range(l)) { amount *= 1.06 + 0.04 * l.lvl; break; }
     if (pl) { if ((pl.stats.kills[e.type] ?? 0) >= X.BOOK_BONUS) amount *= X.BOOK_DMG; if (crit) { pl.stats.weak++; W.quest(this, 'weak'); } }
     e.hp -= amount; if (amount > e.max * 0.3 && e.hp > 0 && B.ENEMIES[e.type].r < 1) W.stun(this, e, 0.35);
@@ -610,9 +625,9 @@ export class Sim {
     if (e.hp > 0) return;
     this.enemies.delete(e.id);
     const d = B.ENEMIES[e.type], p = this.players.get(by);
-    this.scrap += d.scrap * (e.elite ? 2.5 : 1) * (1 + 0.07 * this.team('salvage') + 0.03 * this.team('mscrap')) * B.DIFFICULTY[this.diff].scrap;
+    this.scrap += d.scrap * (e.elite ? 2.5 : 1) * (1 + 0.06 * this.team('salvage') + 0.03 * this.team('mscrap')) * B.DIFFICULTY[this.diff].scrap;
     if (p) p.kills++; W.onKill(this, e, by);
-    for (const q of this.players.values()) { this.gainXp(q, d.xp * (1 + 0.1 * this.rank(q, 'learn'))); q.bones += B.BONES[e.type] * (e.elite ? 4 : 1) * (this.stage === BONUS ? 2 : this.stage ? 0.6 : 1) * (1 + 0.12 * this.rank(q, 'bones') + 0.03 * this.rank(q, 'mscrap')); }
+    for (const q of this.players.values()) { this.gainXp(q, d.xp * (1 + 0.1 * this.rank(q, 'learn'))); q.bones += B.BONES[e.type] * (e.elite ? 4 : 1) * (this.stage === BONUS ? 2 : this.stage ? 0.6 : 1) * (1 + 0.1 * this.rank(q, 'bones') + 0.03 * this.rank(q, 'mscrap')); }
     this.emit('killed', { id: e.id, type: e.type, elite: e.elite, x: e.x, y: e.y, z: e.z, yaw: e.yaw, by });
   }
   gainXp(p: Player, xp: number) {
@@ -629,7 +644,7 @@ export class Sim {
     while (p.choices.length < 3 && pool.length) p.choices.push(pool.splice(Math.floor(this.rand() * pool.length), 1)[0]);
     if (!p.choices.length) p.points = 0;
   }
-  ignite(e: Enemy, by: number, d = 7) { e.burn = 2.5; e.burnBy = by; e.burnHow = by ? this.how : ''; e.burnD = Math.max(e.burnD, d * (by ? 1 : 1 + 0.4 * this.team('flameburn'))); }
+  ignite(e: Enemy, by: number, d = 7) { e.burn = 2.5; e.burnBy = by; e.burnHow = by ? this.how : ''; e.burnD = Math.max(e.burnD, d * (by ? 1 : 1 + 0.3 * this.team('flameburn'))); }
   chill(e: Enemy, time: number, cold = 0) { e.slow = Math.max(e.slow, time * (1 + 0.3 * cold)); e.cold = Math.max(e.cold, cold); }
   pace(e: Enemy) { return (e.slow > 0 ? 0.45 - 0.07 * e.cold : 1) * (e.brave > 0 ? 1.25 : 1) * (e.stage > 1 ? 1.45 : 1); }
   cone(x: number, z: number, yaw: number, range: number, dmg: number, by: number, burn: boolean, slow = 0, wide = 0.3, freeze = false) {
@@ -660,11 +675,11 @@ export class Sim {
   /** Skade per skudd, med treet og flagg i nærheten. */
   towerDamage(s: Struct) {
     let flag = 0; for (const b of this.banners) if (Math.hypot(b.x - s.x, b.z - s.z) * B.CELL <= B.STRUCTS.banner.range!) flag = Math.max(flag, B.bannerBonus(b.lvl));
-    return B.STRUCTS[s.type].dmg! * B.LEVEL_DMG[s.lvl - 1] * (1 + 0.06 * this.team('tdmg')) * (1 + 0.03 * this.team('mtower')) * (1 + flag) * (this.spec(s)?.dmg ?? 1) * (s.type === 'volt' && this.skyNow() === 'uvær' ? X.STORM_VOLT : 1);
+    return B.STRUCTS[s.type].dmg! * B.LEVEL_DMG[s.lvl - 1] * (1 + 0.05 * this.team('tdmg')) * (1 + 0.03 * this.team('mtower')) * (1 + flag) * (this.spec(s)?.dmg ?? 1) * (s.type === 'volt' && this.skyNow() === 'uvær' ? X.STORM_VOLT : 1);
   }
   /** Feller, strømgjerder og støttebygg. */
   tickBuilt(s: Struct, dt: number) {
-    const d = B.STRUCTS[s.type], x = center(s.x), z = center(s.z), pow = B.LEVEL_DMG[s.lvl - 1] * (B.isTrap(s.type) ? 1 + 0.2 * this.team('trapdmg') : 1);
+    const d = B.STRUCTS[s.type], x = center(s.x), z = center(s.z), pow = B.LEVEL_DMG[s.lvl - 1] * (B.isTrap(s.type) ? 1 + 0.16 * this.team('trapdmg') : 1);
     s.cd -= dt;
     if (s.type === 'med') {
       for (const p of this.players.values()) if (!p.dead && Math.hypot(p.x - x, p.z - z) < d.range!) p.hp = Math.min(this.maxHp(p), p.hp + d.dmg! * pow * dt);
@@ -696,7 +711,11 @@ export class Sim {
   }
   blast(x: number, y: number, z: number, dmg: number, r: number, by: number, look: string) {
     this.emit('boom', { x, y, z, r, look }); if (look === 'napalm') W.zone(this, 'fire', x, z, 2.6, 3.5, 6 + dmg * 0.1, by); if (look !== 'stone' && look !== 'bolt') W.heat(this, x, z, r * 0.6);
-    for (const e of [...this.enemies.values()]) { const d = Math.hypot(e.x - x, e.z - z) - B.ENEMIES[e.type].r; if (d < r && !e.under && Math.abs(e.y - Math.min(y, e.y + 1)) < r) this.damage(e, dmg * (1 - 0.6 * Math.max(0, d) / r), by); }
+    const fire = !!by && FAMILY[look as GunId] === 'eksplosiv' && this.has(this.players.get(by), 'eksplosivevne'), push = !by && (look === 'pulse' || ((look === 'cannon' || look === 'napalm') && this.team('canstun') > 0));
+    for (const e of [...this.enemies.values()]) { const d = Math.hypot(e.x - x, e.z - z) - B.ENEMIES[e.type].r; if (d < r && !e.under && Math.abs(e.y - Math.min(y, e.y + 1)) < r) {
+      if (fire) this.ignite(e, by, 4 + dmg * 0.05); if (push && B.ENEMIES[e.type].r < 1) W.stun(this, e, 0.5);
+      this.damage(e, dmg * (1 - 0.6 * Math.max(0, d) / r), by);
+    } }
   }
   tickTurret(s: Struct, dt: number) {
     s.cd -= dt; s.look -= dt;
@@ -724,19 +743,19 @@ export class Sim {
     s.yaw = turn(s.yaw, want, (s.type === 'cannon' ? 2.5 : 5) * dt);
     s.pitch = Math.atan2(y - 1.7, Math.max(1, Math.hypot(tx - sx, tz - sz)));
     if (s.cd > 0 || angleDiff(s.yaw, want) > 0.15) return;
-    s.cd = 1 / (def.rate! * (1 + 0.05 * this.team('trate')) * (s.type === 'mg' ? 1 + 0.07 * this.team('mgspin') : 1) * (this.spec(s)?.rate ?? 1) * (this.cry > 0 ? X.CRY.rate : 1));
-    const dmg = this.towerDamage(s), n = this.volley(s);
+    s.cd = 1 / (def.rate! * (1 + 0.04 * this.team('trate')) * (this.coreHp < this.coreMax() / 2 && this.team('laststand') ? 1.25 : 1) * (s.type === 'mg' ? 1 + 0.06 * this.team('mgspin') : 1) * (this.spec(s)?.rate ?? 1) * (this.cry > 0 ? X.CRY.rate : 1));
+    const dmg = this.towerDamage(s) * (this.rand() < 0.05 * this.team('tluck') ? 2 : 1), n = this.volley(s);
     if (s.type === 'ice') { this.emit('tshot', { id: s.id, gun: s.type, ends: [[tx, y, tz]] }); this.cone(sx, sz, s.yaw, range, dmg * (n > 1 ? 1.5 : 1), 0, false, 1.4 + s.lvl * 0.2, s.spec === 2 ? 4 : n > 3 ? 1.2 : n > 1 ? 0.8 : 0.4, s.spec === 1); return; }
-    if (s.type === 'flame') { this.emit('tshot', { id: s.id, gun: s.type, ends: [[tx, y, tz]] }); this.cone(sx, sz, s.yaw, range, dmg * (n > 1 ? 1.5 : 1), 0, true, 0, n > 3 ? 1.2 : n > 1 ? 0.8 : 0.3); return; }
+    if (s.type === 'flame') { this.emit('tshot', { id: s.id, gun: s.type, ends: [[tx, y, tz]] }); this.cone(sx, sz, s.yaw, range, dmg * (n > 1 ? 1.5 : 1), 0, true, 0, n > 3 ? 1.2 : n > 1 ? 0.8 : 0.3); if (this.team('flamepool') && this.rand() < 0.08 && ![...this.zones.values()].some(o => o.kind === 'fire' && Math.hypot(o.x - tx, o.z - tz) < 2.5)) W.zone(this, 'fire', tx, tz, 1.7, 3.5, 5 * B.LEVEL_DMG[s.lvl - 1], 0); return; }
     // På nivå 5 fordeles de ekstra skuddene på flere fiender. Er det bare én, får den alle.
     const more = n > 1 ? [...this.enemies.values()].filter(o => o !== e && can(o) && Math.hypot(o.x - sx, o.z - sz) < range).sort((a, b) => Math.hypot(a.x - sx, a.z - sz) - Math.hypot(b.x - sx, b.z - sz)) : [];
     const ends: number[][] = [];
     for (let k = 0; k < n; k++) {
       const o = k ? more[(k - 1) % (more.length || 1)] ?? e : e, oy = o.y + B.ENEMIES[o.type].height * 0.5, x = k ? o.x : tx, z = k ? o.z : tz, q = dmg * (k ? B.VOLLEY_DMG : 1);
       ends.push([x, oy, z]);
-      if (s.type === 'mg') this.damage(o, q, 0, false, o.x, oy, o.z, this.team('mgap') > 0);
-      else if (s.type === 'volt') { this.chain(o, q * 0.7, (k ? 1 : 2) + this.team('voltjump') + (s.spec === 1 ? 3 : 0), 0); const cold = o.slow > 0; if (cold) W.combo(this, 'Lyn i frosten', o.x, o.z); if (s.spec === 2) W.stun(this, o, 0.7); this.damage(o, q * (cold ? 1.5 : 1), 0, false, o.x, oy, o.z); }
-      else this.shell(sx + Math.sin(s.yaw), 1.7, sz + Math.cos(s.yaw), x, o.y > 1 ? oy : oy * 0.5, z, q, def.splash! * (1 + 0.12 * this.team('cansplash')) * (this.spec(s)?.splash ?? 1), 0, 42, s.type === 'cannon' && s.spec === 1 ? 'napalm' : 'cannon');
+      if (s.type === 'mg') this.damage(o, q * (B.ENEMIES[o.type].fly && this.team('mgflak') ? 1.4 : 1), 0, false, o.x, oy, o.z, this.team('mgap') > 0);
+      else if (s.type === 'volt') { this.chain(o, q * 0.7, (k ? 1 : 2) + this.team('voltjump') + (s.spec === 1 ? 3 : 0), 0); const cold = o.slow > 0; if (cold) W.combo(this, 'Lyn i frosten', o.x, o.z); if (s.spec === 2) W.stun(this, o, 0.7); if (this.team('voltstorm') && this.rand() < 0.15) this.blast(o.x, 0.4, o.z, q * 1.4, 3, 0, 'bolt'); this.damage(o, q * (cold ? 1.5 : 1), 0, false, o.x, oy, o.z); }
+      else this.shell(sx + Math.sin(s.yaw), 1.7, sz + Math.cos(s.yaw), x, o.y > 1 ? oy : oy * 0.5, z, q, def.splash! * (1 + 0.1 * this.team('cansplash')) * (this.spec(s)?.splash ?? 1), 0, 42, s.type === 'cannon' && s.spec === 1 ? 'napalm' : 'cannon');
     }
     this.emit('tshot', { id: s.id, gun: s.type, ends });
   }
@@ -894,23 +913,23 @@ export class Sim {
   /** Basen på dette brettet. */
   base() {
     return {
-      wave: this.wave, scrap: Math.floor(this.scrap), coreHp: this.coreHp, endless: this.endless, offers: structuredClone(this.offers),
+      wave: this.wave, scrap: Math.floor(this.scrap), coreHp: this.coreHp, endless: this.endless, offers: structuredClone(this.offers), boons: [...this.boons],
       // Våpen som bæres eller ligger på bakken lagres på tårnet sitt.
-      structs: [...this.structs.values()].map(s => ({ type: s.type, x: s.x, z: s.z, hp: s.hp, lvl: s.lvl, owner: s.owner, open: s.open, spec: s.spec })),
+      structs: [...this.structs.values()].map(s => ({ type: s.type, x: s.x, z: s.z, hp: s.hp, lvl: s.lvl, owner: s.owner, open: s.open && !(s.type === 'gate' && s.look === 1), spec: s.spec })),
     };
   }
   save() {
     return {
-      v: 4, diff: this.diff, stage: this.stage, best: [...this.best], parts: [...this.parts], bases: this.bases, ...this.base(),
+      v: 5, diff: this.diff, stage: this.stage, best: [...this.best], parts: [...this.parts], bases: this.bases, ...this.base(),
       players: [...this.players.values()].map(p => ({ id: p.id, xp: p.xp, level: p.level, points: p.points, choices: p.choices, perks: p.perks, kills: p.kills, tech: { ...p.tech }, tp: p.tp, bones: Math.floor(p.bones), forge: structuredClone(p.forge), gear: { ...p.gear }, slots: p.slots, slot: p.slot, stats: structuredClone(p.stats), ach: [...p.ach], crate: { ...p.throws }, fed: p.fed })),
     };
   }
   /** Samme figur, et annet brett. Basen man forlater blir stående. fresh = begynn brettet på nytt. */
   travel(stage: number, fresh = false): Sim {
-    const { wave, scrap, coreHp, structs, endless, offers, ...rest } = structuredClone(this.save()), bases = rest.bases;
-    if (this.phase === 'won') delete bases[this.stage]; else bases[this.stage] = { wave, scrap, coreHp, structs, endless, offers };
+    const { wave, scrap, coreHp, structs, endless, offers, boons, ...rest } = structuredClone(this.save()), bases = rest.bases;
+    if (this.phase === 'won') delete bases[this.stage]; else bases[this.stage] = { wave, scrap, coreHp, structs, endless, offers, boons };
     const b = fresh ? undefined : bases[stage]; delete bases[stage];
-    const s = Sim.load({ ...rest, stage, bases, ...(b ?? { wave: 0, scrap: Math.round(STAGES[stage].scrap * B.DIFFICULTY[this.diff].scrap), coreHp: 1e9, endless: false, offers: [], structs: [] }) });
+    const s = Sim.load({ ...rest, stage, bases, ...(b ?? { wave: 0, scrap: Math.round(STAGES[stage].scrap * B.DIFFICULTY[this.diff].scrap), coreHp: 1e9, endless: false, offers: [], boons: [], structs: [] }) });
     return s;
   }
   /** Lagringer fra versjon 0.1 hadde ikke teknologitre. Ferdigheter som ble flytta dit, gis tilbake som valg. */
@@ -931,14 +950,19 @@ export class Sim {
   /** Versjon 0.6 la til spesialisering, dagbok og kastevåpen. */
   private static modern(d: any): Save {
     const base = (b: any) => ({ ...b, endless: false, offers: [], structs: b.structs.map((s: any) => ({ ...s, spec: 0 })) });
-    return { ...base(d), v: 4, bases: Object.fromEntries(Object.entries(d.bases).map(([k, b]) => [k, base(b)])), players: d.players.map((p: any) => ({ ...p, stats: X.noStats(), ach: [], crate: { frag: 2, molotov: 2, flare: 2 }, fed: false })) };
+    return { ...base(d), v: 4 as any, bases: Object.fromEntries(Object.entries(d.bases).map(([k, b]) => [k, base(b)])), players: d.players.map((p: any) => ({ ...p, stats: X.noStats(), ach: [], crate: { frag: 2, molotov: 2, flare: 2 }, fed: false })) };
+  }
+  /** Versjon 0.7 har flere noder og flere poeng. De som alt har slått bølger, får poengene de ville ha fått. */
+  private static wider(d: any): Save {
+    const more = d.best.reduce((n: number, w: number, i: number) => n + (i === BONUS ? 0 : Math.min(STAGES[i].waves, w)), 0), base = (b: any) => ({ ...b, boons: [] });
+    return { ...base(d), v: 5, bases: Object.fromEntries(Object.entries(d.bases).map(([k, b]) => [k, base(b)])), players: d.players.map((p: any) => ({ ...p, tp: p.tp + more })) };
   }
   static load(raw: any): Sim {
-    if (![1, 2, 3, 4].includes(raw?.v)) throw new Error('Ukjent lagringsformat');
-    let old = raw.v === 1 ? Sim.upgrade(raw) : raw; if (old.v === 2) old = Sim.retree(old); const data: Save = old.v === 3 ? Sim.modern(old) : old, sim = new Sim(data.wave + 1, data.diff ?? 'normal', data.stage);
+    if (![1, 2, 3, 4, 5].includes(raw?.v)) throw new Error('Ukjent lagringsformat');
+    let old = raw.v === 1 ? Sim.upgrade(raw) : raw; if (old.v === 2) old = Sim.retree(old); if (old.v === 3) old = Sim.modern(old); const data: Save = old.v === 4 ? Sim.wider(old) : old, sim = new Sim(data.wave + 1, data.diff ?? 'normal', data.stage);
     sim.best = STAGES.map((_, i) => data.best[i] ?? 0); sim.parts = [...data.parts]; sim.bases = data.bases;
     for (const { crate, ...d } of data.players) { Object.assign(sim.addPlayer(d.id), { ...d, stats: { ...X.noStats(), ...structuredClone(d.stats) }, ach: [...d.ach], throws: { ...crate }, perks: { ...d.perks }, choices: [...d.choices], tech: { ...d.tech }, forge: structuredClone(d.forge), gear: { ...d.gear }, slots: [...d.slots] }); }
-    sim.endless = data.endless; sim.offers = structuredClone(data.offers); sim.wave = data.wave; sim.scrap = data.scrap; sim.coreHp = Math.min(data.coreHp, sim.coreMax());
+    sim.endless = data.endless; sim.offers = structuredClone(data.offers); sim.boons = [...data.boons]; sim.wave = data.wave; sim.scrap = data.scrap; sim.coreHp = Math.min(data.coreHp, sim.coreMax());
     for (const d of data.structs) {
       if (sim.grid.solid[idx(d.x, d.z)]) { let paid = B.STRUCTS[d.type].cost; for (let l = 1; l < d.lvl; l++) paid += Math.round(B.STRUCTS[d.type].cost * B.UPGRADE_COST[l]); sim.scrap += paid; continue; } // her står smia eller portalen nå
       const s = sim.addStruct(d.type, d.x, d.z, d.owner); s.lvl = d.lvl; s.hp = Math.min(d.hp, sim.structHp(s)); s.open = d.open; s.spec = d.spec;

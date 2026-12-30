@@ -84,12 +84,13 @@ function begin(s: Sim, intro: boolean) {
 const CONTROLS = `<table><tr><th>Handling</th><th>Mus og tastatur</th><th>Controller</th></tr>
 <tr><td>Gå, løp, hopp</td><td>WASD, Shift, Mellomrom</td><td>Venstre spak, trykk den inn, A</td></tr>
 <tr><td>Sikt og skyt</td><td>Høyre og venstre museknapp</td><td>LT og RT</td></tr>
+<tr><td><b>Zoom kameraet inn og ut</b></td><td>Musehjulet</td><td>I innstillingene</td></tr>
 <tr><td><b>Bygge: gå inn og ut</b></td><td>B</td><td>Y</td></tr>
 <tr><td>Velg hva du bygger</td><td>1 til 9, musehjulet, eller klikk i linjen</td><td>LB og RB</td></tr>
 <tr><td>Sett ned (hold for mur)</td><td>Venstreklikk</td><td>A</td></tr>
 <tr><td>Snu kameraet i byggemodus</td><td>Hold høyre museknapp</td><td>Høyre spak</td></tr>
 <tr><td>Ta tårnvåpen, åpne port, bruke smia og portalen</td><td>E</td><td>X</td></tr>
-<tr><td>Bytt våpen</td><td>1 til 4, eller musehjulet</td><td>Styrekryss ned</td></tr>
+<tr><td>Bytt våpen</td><td>1 til 4</td><td>Styrekryss ned</td></tr>
 <tr><td>Oppgrader det du står ved</td><td>U</td><td>Styrekryss høyre</td></tr>
 <tr><td>Reparer</td><td>Hold F</td><td>Hold LB</td></tr>
 <tr><td>Selg (byggemodus)</td><td>X</td><td>Styrekryss ned</td></tr>
@@ -118,9 +119,10 @@ function mainMenu() {
 }
 /** Henter en lagret base. Gamle lagringer får poengene sine tilbake, siden treet er nytt. */
 function resume(data: any) {
-  const s = Sim.load(data); begin(s, false); save(); if (data.v >= 3) return;
-  state = 'pause'; input.unlock(); const p = me();
-  hud.menu(`<h2>Teknologitreet er nytt</h2><p>Våpnene dine har du fortsatt. Resten av poengene har du fått tilbake, så du har ${p.tp} å bruke. Du har også fått ${Math.floor(p.bones)} bein til den nye smia, for bølgene du alt har slått.</p>`, [{ text: 'Åpne treet', main: true, run: () => tree() }, { text: 'Rett til spillet', run: play }]);
+  const s = Sim.load(data); begin(s, false); save(); if (data.v >= 5) return;
+  state = 'pause'; input.unlock(); const p = me(), go: MenuButton[] = [{ text: 'Åpne treet', main: true, run: () => tree() }, { text: 'Rett til spillet', run: play }];
+  if (data.v >= 3) { hud.menu(`<h2>Teknologitreet har vokst</h2><p>Det er 31 nye noder, og alt du hadde er der fortsatt. Bølgene gir nå flere poeng, og du har fått poengene for dem du alt har slått. Du har ${p.tp} å bruke.</p><p>Musehjulet zoomer nå kameraet. Våpen bytter du med tallene.</p>`, go); return; }
+  hud.menu(`<h2>Teknologitreet er nytt</h2><p>Våpnene dine har du fortsatt. Resten av poengene har du fått tilbake, så du har ${p.tp} å bruke. Du har også fått ${Math.floor(p.bones)} bein til den nye smia, for bølgene du alt har slått.</p>`, go);
 }
 function newGame(replaces: boolean) {
   const start = (d: B.Difficulty) => () => { settings.diff = d; store.set(SET_KEY, settings); begin(fresh(d), true); };
@@ -130,7 +132,7 @@ const info = (back: () => void) => hud.menu(`<h2>Styring</h2>${CONTROLS}`, [{ te
 function options(back: () => void, inGame = false) {
   const select = (id: string, t: string, v: string, o: string[][]) => `<label>${t}<select id="${id}">${o.map(([k, n]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${n}</option>`).join('')}</select></label>`;
   const range = (id: string, t: string, v: number, min: number, max: number) => `<label>${t}<input type="range" id="${id}" min="${min}" max="${max}" step="0.05" value="${v}"></label>`;
-  hud.menu(`<h2>Innstillinger</h2>${range('o-volume', 'Lydstyrke', settings.volume, 0, 1)}${range('o-music', 'Musikk', settings.music, 0, 1)}${range('o-mouse', 'Musefølsomhet', settings.mouse, 0.2, 3)}${range('o-pad', 'Spakfølsomhet', settings.pad, 0.3, 2)}${range('o-dist', 'Avstand til figuren', settings.dist, 4, 10)}
+  hud.menu(`<h2>Innstillinger</h2>${range('o-volume', 'Lydstyrke', settings.volume, 0, 1)}${range('o-music', 'Musikk', settings.music, 0, 1)}${range('o-mouse', 'Musefølsomhet', settings.mouse, 0.2, 3)}${range('o-pad', 'Spakfølsomhet', settings.pad, 0.3, 2)}${range('o-dist', 'Avstand til figuren', settings.dist, DIST[0], DIST[1])}
     <label>Snu opp og ned<input type="checkbox" id="o-invert" ${settings.invert ? 'checked' : ''}></label>${select('o-quality', 'Grafikk', settings.quality, [['auto', `Automatisk (nå ${QUALITY[settings.auto].name.toLowerCase()})`], ...Object.entries(QUALITY).map(([k, q]) => [k, q.name])])}<label>Start neste bølge automatisk<input type="checkbox" id="o-next" ${settings.next ? 'checked' : ''}></label><label>Vis bilder i sekundet<input type="checkbox" id="o-fps" ${settings.fps ? 'checked' : ''}></label>${inGame ? select('o-diff', 'Vanskelighetsgrad', sim.diff, Object.entries(B.DIFFICULTY).map(([k, d]) => [k, d.name])) : ''}<br>`, [{ text: 'Tilbake', main: true, run: back }]);
   for (const k of ['volume', 'music', 'mouse', 'pad', 'dist', 'invert', 'fps', 'next'] as const) { const el = document.getElementById('o-' + k) as HTMLInputElement; el.oninput = () => { (settings as any)[k] = el.type === 'checkbox' ? el.checked : +el.value; store.set(SET_KEY, settings); sfx.setVolume(settings.volume); sfx.setMusic(settings.music); }; }
   const gq = document.getElementById('o-quality') as HTMLSelectElement; gq.onchange = () => { settings.quality = gq.value as any; if (gq.value === 'auto') settings.auto = 'hoy'; store.set(SET_KEY, settings); applyQuality(); };
@@ -281,7 +283,9 @@ function control(dt: number) {
     if (input.hit('fire') && !p.held && sim.clip(p) < 1 && !p.reload) act('melee', {}, true);
   }
   if (build && input.hit('undo')) { moving = 0; if (act('undo')) hud.toast('Angret', true); }
-  if (!build && (input.digit || input.wheel || input.hit('swap'))) swapGun(input.digit ? input.digit - 1 : -1, input.wheel < 0 ? -1 : 1);
+  if (!build && (input.digit || input.hit('swap'))) swapGun(input.digit ? input.digit - 1 : -1, 1);
+  // Hjulet flytter kameraet nærmere eller lenger unna. Valget huskes.
+  if (!build && input.wheel) { settings.dist = Math.max(DIST[0], Math.min(DIST[1], settings.dist * (input.wheel > 0 ? 1.12 : 0.893))); clearTimeout(distT); distT = window.setTimeout(() => store.set(SET_KEY, settings), 400); }
   const aiming = !build && input.down('aim');
   let sign: Struct | null = null, onEnemy = false, tip = '', bad = false;
 
@@ -365,10 +369,11 @@ function control(dt: number) {
 const dirOf = (y: number, p: number) => new Vector3(Math.sin(y) * Math.cos(p), Math.sin(p), Math.cos(y) * Math.cos(p));
 const solidAt = (x: number, z: number, y: number) => { const cx = toCell(x), cz = toCell(z); return (isCore(cx, cz) && y < 4) || (y < 2 && sim.solidPoint(x, z)) || (sim.grid.blocked(cx, cz) && y < 3.5); };
 
+const DIST = [2.6, 16]; let far = settings.dist, distT = 0;
 function moveCamera(dt: number, aiming: boolean) {
   const k = 1 - Math.exp(-dt * 9); lift += ((build ? 1 : 0) - lift) * k; zoom += ((aiming ? 1 : 0) - zoom) * (1 - Math.exp(-dt * 14));
   view.kick *= Math.exp(-dt * 10); const d = dirOf(yaw, pitch + view.kick), side = 1.25, px = view.px - Math.cos(yaw) * side, pz = view.pz + Math.sin(yaw) * side, py = view.py + 1.95;
-  let dist = settings.dist - zoom * (settings.dist - 2.8);
+  far += (settings.dist - far) * (1 - Math.exp(-dt * 12)); let dist = far - zoom * (far - Math.min(far, 2.8));
   for (let t = 0.4; t < dist; t += 0.2) if (solidAt(px - d.x * t, pz - d.z * t, py - d.y * t)) { dist = Math.max(0.5, t - 0.3); break; }
   const near = new Vector3(px - d.x * dist, Math.max(0.35, py - d.y * dist), pz - d.z * dist);
   const bd = dirOf(buildYaw, -0.98), high = new Vector3(view.px - bd.x * 19, 1 - bd.y * 19, view.pz - bd.z * 19);
